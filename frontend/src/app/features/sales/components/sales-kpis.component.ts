@@ -41,6 +41,7 @@ import { CommonModule } from '@angular/common';
       </div>
 
       <!-- Margen Bruto -->
+      @if (showMargin()) {
       <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs flex items-center justify-between">
         <div>
           <span class="text-[10px] font-mono font-bold text-slate-400 uppercase tracking-wider block">Margen Bruto Promedio</span>
@@ -56,6 +57,7 @@ import { CommonModule } from '@angular/common';
           📈
         </div>
       </div>
+      }
     </div>
   `
 })
@@ -64,4 +66,5 @@ export class SalesKpisComponent {
   salesCount = input.required<number>();
   invoicesCount = input.required<number>();
   averageMargin = input<number>(0);
+  showMargin = input<boolean>(true);
 }

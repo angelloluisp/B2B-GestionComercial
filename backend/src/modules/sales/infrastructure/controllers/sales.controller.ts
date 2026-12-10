@@ -8,6 +8,8 @@ import {
   Req,
   UseGuards,
   ParseUUIDPipe,
+  Headers,
+  BadRequestException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { SalesService } from '../../application/services/sales.service.js';
@@ -18,6 +20,7 @@ import { JwtAuthGuard } from '../../../auth/infrastructure/guards/jwt-auth.guard
 import { RolesGuard } from '../../../auth/infrastructure/guards/roles.guard.js';
 import { Roles } from '../../../auth/infrastructure/decorators/roles.decorator.js';
 import { Role } from '@prisma/client';
+import { isUUID } from 'class-validator';
 
 interface AuthenticatedRequest {
   user?: {
@@ -46,22 +49,37 @@ export class SalesController {
     return uid;
   }
 
+  /** El vendedor solo accede a lo suyo */
+  private ownerScope(req: AuthenticatedRequest): string | undefined {
+    return req.user?.role === Role.SELLER ? this.extractUserId(req) : undefined;
+  }
+
   @Post()
   @Roles(Role.ADMIN, Role.MANAGER, Role.SELLER)
-  create(@Body() dto: CreateSaleDto, @Req() req: AuthenticatedRequest) {
-    return this.salesService.createSale(dto, this.extractUserId(req));
+  create(
+    @Body() dto: CreateSaleDto,
+    @Req() req: AuthenticatedRequest,
+    @Headers('idempotency-key') idempotencyKey?: string,
+  ) {
+    if (idempotencyKey && !isUUID(idempotencyKey)) {
+      throw new BadRequestException('Idempotency-Key debe ser un UUID.');
+    }
+    return this.salesService.createSale(dto, this.extractUserId(req), {
+      idempotencyKey,
+      onlyOwn: Boolean(this.ownerScope(req)),
+    });
   }
 
   @Get()
   @Roles(Role.ADMIN, Role.MANAGER, Role.SELLER)
-  findAll() {
-    return this.salesService.getAllSales();
+  findAll(@Req() req: AuthenticatedRequest) {
+    return this.salesService.getAllSales(this.ownerScope(req));
   }
 
   @Get('returns/history')
   @Roles(Role.ADMIN, Role.MANAGER, Role.SELLER, Role.WAREHOUSE)
-  findAllReturns() {
-    return this.saleReturnsService.findAll();
+  findAllReturns(@Req() req: AuthenticatedRequest) {
+    return this.saleReturnsService.findAll(this.ownerScope(req));
   }
 
   @Get('vouchers/active')
@@ -78,11 +96,12 @@ export class SalesController {
 
   @Post(':id/returns')
   @Roles(Role.ADMIN, Role.MANAGER, Role.SELLER)
-  createReturn(
+  async createReturn(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CreateSaleReturnDto,
     @Req() req: AuthenticatedRequest,
   ) {
+    await this.salesService.assertCanAccess(id, this.ownerScope(req));
     return this.saleReturnsService.createReturn(
       id,
       dto,
@@ -92,13 +111,20 @@ export class SalesController {
 
   @Get(':id')
   @Roles(Role.ADMIN, Role.MANAGER, Role.SELLER, Role.WAREHOUSE)
-  findOne(@Param('id', ParseUUIDPipe) id: string) {
-    return this.salesService.getSaleById(id);
+  findOne(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.salesService.getSaleById(id, this.ownerScope(req));
   }
 
   @Post(':id/invoice/retry')
   @Roles(Role.ADMIN, Role.MANAGER, Role.SELLER)
-  retryInvoice(@Param('id', ParseUUIDPipe) id: string) {
+  async retryInvoice(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    await this.salesService.assertCanAccess(id, this.ownerScope(req));
     return this.salesService.retryInvoice(id);
   }
 

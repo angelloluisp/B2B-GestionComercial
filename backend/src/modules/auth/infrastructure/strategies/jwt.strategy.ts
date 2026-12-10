@@ -44,6 +44,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         id: true,
         role: true,
         isActive: true,
+        tokenVersion: true,
       },
     });
 
@@ -56,6 +57,12 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     if (!user.isActive) {
       throw new UnauthorizedException(
         'La cuenta de usuario ha sido desactivada.',
+      );
+    }
+
+    if ((payload.ver ?? 0) !== (user.tokenVersion ?? 0)) {
+      throw new UnauthorizedException(
+        'La sesión ya no es válida. Inicie sesión nuevamente.',
       );
     }
 

@@ -511,7 +511,7 @@ export class CheckoutComponent implements OnInit {
 
     // Sin takeUntilDestroyed: cambiar de pantalla no debe cancelar un cobro
     this.salesApi
-      .createSale(payload)
+      .createSale(payload, this.idempotencyKeyFor(payload))
       .subscribe({
         next: (sale: unknown) => {
           this.isSubmitting.set(false);
@@ -531,6 +531,20 @@ export class CheckoutComponent implements OnInit {
           this.toast.show(err.error?.message || 'Error al procesar la venta', 'error');
         },
       });
+  }
+
+  private lastAttempt?: { body: string; key: string };
+
+  /**
+   * Reintentar el mismo cobro reutiliza la clave y el servidor no lo duplica;
+   * si cambia cualquier dato, es una operación nueva.
+   */
+  private idempotencyKeyFor(payload: CreateSalePayload): string {
+    const body = JSON.stringify(payload);
+    if (this.lastAttempt?.body !== body) {
+      this.lastAttempt = { body, key: crypto.randomUUID() };
+    }
+    return this.lastAttempt.key;
   }
 
   /** Informa el estado real del comprobante, no solo que la venta se guardó */

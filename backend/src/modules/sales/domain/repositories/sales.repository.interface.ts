@@ -1,5 +1,6 @@
 export interface CreateSaleData {
   proformaId?: string | null;
+  idempotencyKey?: string;
   customerId: string;
   sellerId: string;
   subtotal: number;
@@ -53,7 +54,7 @@ export interface ISalesRepository {
   ): Promise<any[]>;
   updateInvoice(saleId: string, data: InvoiceUpdate): Promise<any>;
   findSaleById(id: string): Promise<any>;
-  findAllSales(): Promise<any[]>;
+  findAllSales(sellerId?: string): Promise<any[]>;
   cancelSale(
     saleId: string,
     cancelledById: string,

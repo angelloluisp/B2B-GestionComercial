@@ -4,6 +4,7 @@ import { CreateUserDto } from '../dtos/create-user.dto.js';
 import { UpdateUserDto } from '../dtos/update-user.dto.js';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
+import { hashToken } from '../../../../core/security/hash-token.js';
 import { MailService } from '../../../../core/mail/mail.service.js';
 
 @Injectable()
@@ -102,7 +103,7 @@ export class UsersService {
 
         await this.prisma.passwordResetToken.create({
             data: {
-                token,
+                token: hashToken(token),
                 userId: user.id,
                 expiresAt,
             },
@@ -113,8 +114,13 @@ export class UsersService {
         return user;
     }
 
-    async update(id: string, dto: UpdateUserDto) {
+    async update(id: string, dto: UpdateUserDto, currentUserId?: string) {
         await this.findById(id);
+
+        // Evita que el administrador se quede fuera del sistema
+        if (id === currentUserId && (dto.isActive === false || (dto.role && dto.role !== 'ADMIN'))) {
+            throw new ConflictException('No puedes desactivar ni quitar el rol de administrador a tu propia cuenta.');
+        }
 
         if (dto.email) {
             const emailClean = dto.email.toLowerCase().trim();
@@ -132,6 +138,10 @@ export class UsersService {
                 ...(dto.email && { email: dto.email.toLowerCase().trim() }),
                 ...(dto.role && { role: dto.role }),
                 ...(dto.isActive !== undefined && { isActive: dto.isActive }),
+                ...(dto.password && {
+                    passwordHash: await bcrypt.hash(dto.password, 10),
+                    tokenVersion: { increment: 1 },
+                }),
             },
             select: {
                 id: true,
@@ -166,7 +176,7 @@ export class UsersService {
 
         await this.prisma.passwordResetToken.create({
             data: {
-                token,
+                token: hashToken(token),
                 userId: user.id,
                 expiresAt,
             },

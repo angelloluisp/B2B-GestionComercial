@@ -4,6 +4,7 @@ import {
   UnauthorizedException,
   BadRequestException,
   Inject,
+  Logger,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
@@ -45,10 +46,17 @@ export interface JwtPayload {
   email: string;
   role: string;
   profileId?: string | null;
+  /** versión de sesión */
+  ver?: number;
 }
+
+/** Hash de una contraseña que nadie usa */
+const DUMMY_HASH = bcrypt.hashSync(crypto.randomBytes(16).toString('hex'), 10);
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     @Inject(USER_REPOSITORY) private readonly userRepository: IUserRepository,
     private readonly jwtService: JwtService,
@@ -58,20 +66,17 @@ export class AuthService {
   async validateUserAndGenerateToken(
     loginDto: LoginDto,
   ): Promise<LoginResponse> {
-    const user = await this.userRepository.findByEmail(loginDto.email);
-
-    if (!user || !user.isActive) {
-      throw new UnauthorizedException(
-        'Credenciales inválidas o usuario inactivo',
-      );
-    }
-
-    const isPasswordValid = await bcrypt.compare(
-      loginDto.password,
-      user.passwordHash,
+    const user = await this.userRepository.findByEmail(
+      loginDto.email.toLowerCase().trim(),
     );
 
-    if (!isPasswordValid) {
+    // Se compara siempre, para que el tiempo no delate si el correo existe
+    const isPasswordValid = await bcrypt.compare(
+      loginDto.password,
+      user?.passwordHash ?? DUMMY_HASH,
+    );
+
+    if (!user || !user.isActive || !isPasswordValid) {
       throw new UnauthorizedException('Credenciales inválidas');
     }
 
@@ -95,6 +100,7 @@ export class AuthService {
       email: user.email,
       role: user.role,
       profileId: user.profileId,
+      ver: user.tokenVersion,
     };
 
     const accessToken = await this.jwtService.signAsync(payload);
@@ -133,7 +139,12 @@ export class AuthService {
     await this.userRepository.createResetToken(user.id, token, expiresAt);
 
     // Enviar el correo usando Brevo o mostrar URL en consola si no hay API Key
-    await this.mailService.sendPasswordResetEmail(user.email, token);
+    // Un fallo del correo no debe revelar que la cuenta existe
+    try {
+      await this.mailService.sendPasswordResetEmail(user.email, token);
+    } catch (error) {
+      this.logger.error(`No se pudo enviar el correo de recuperación: ${error}`);
+    }
 
     return {
       message:
@@ -158,11 +169,14 @@ export class AuthService {
 
     const newPasswordHash = await bcrypt.hash(dto.newPassword, 10);
 
+    // Reclamo atómico: el mismo enlace no puede usarse dos veces a la vez
+    if (!(await this.userRepository.claimResetToken(resetToken.id))) {
+      throw new BadRequestException('El token ya ha sido utilizado');
+    }
     await this.userRepository.updatePassword(
       resetToken.userId,
       newPasswordHash,
     );
-    await this.userRepository.markTokenAsUsed(resetToken.id);
 
     return { message: 'Contraseña actualizada correctamente' };
   }

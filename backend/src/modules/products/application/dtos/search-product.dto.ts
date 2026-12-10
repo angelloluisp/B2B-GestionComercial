@@ -1,5 +1,5 @@
 // backend/src/modules/products/application/dtos/search-product.dto.ts
-import { IsOptional, IsString, IsBoolean, IsInt, Min } from 'class-validator';
+import { IsOptional, IsString, IsBoolean, IsInt, Min, Max } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 
 export class SearchProductDto {
@@ -28,5 +28,6 @@ export class SearchProductDto {
     @Type(() => Number)
     @IsInt()
     @Min(1)
+    @Max(100)
     limit?: number;
 }

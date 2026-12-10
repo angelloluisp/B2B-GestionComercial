@@ -11,6 +11,11 @@ async function bootstrap() {
 
   app.use(helmet());
 
+  // Detrás de un proxy (Render) el límite de peticiones debe usar la IP real
+  const proxies = Number(process.env['TRUST_PROXY'] ?? (isProduction ? 1 : 0));
+  app.getHttpAdapter().getInstance().set('trust proxy', proxies);
+  app.enableShutdownHooks();
+
   // Construir lista blanca estricta de orígenes permitidos
   const rawOrigins = [
     process.env['FRONTEND_URL'],
@@ -44,10 +49,11 @@ async function bootstrap() {
       }
 
       logger.warn(`Origen bloqueado por CORS: ${origin}`);
-      callback(new Error('Origen no autorizado por política CORS'));
+      // Sin cabeceras CORS el navegador bloquea; no es un error del servidor
+      callback(null, false);
     },
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key'],
     credentials: true,
   });
 

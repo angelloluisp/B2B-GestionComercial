@@ -63,6 +63,7 @@ export class PrismaSalesRepository implements ISalesRepository {
           const sale = await tx.sale.create({
             data: {
               code,
+              idempotencyKey: data.idempotencyKey,
               proformaId: data.proformaId || null,
               customerId: data.customerId,
               sellerId: data.sellerId,
@@ -238,8 +239,9 @@ export class PrismaSalesRepository implements ISalesRepository {
     return sale;
   }
 
-  async findAllSales(): Promise<any[]> {
+  async findAllSales(sellerId?: string): Promise<any[]> {
     return this.prisma.sale.findMany({
+      ...(sellerId ? { where: { sellerId } } : {}),
       orderBy: { createdAt: 'desc' },
       include: {
         customer: true,

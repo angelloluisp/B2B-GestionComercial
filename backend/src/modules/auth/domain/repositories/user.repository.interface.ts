@@ -16,5 +16,6 @@ export interface IUserRepository {
     createResetToken(userId: string, token: string, expiresAt: Date): Promise<PasswordResetToken>;
     findResetToken(token: string): Promise<PasswordResetToken | null>;
     updatePassword(userId: string, passwordHash: string): Promise<void>;
-    markTokenAsUsed(tokenId: string): Promise<void>;
+    /** Marca el token como usado; false si otro se adelantó */
+    claimResetToken(tokenId: string): Promise<boolean>;
 }

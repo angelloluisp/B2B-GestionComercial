@@ -1,5 +1,8 @@
 import { Module } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { HideCostInterceptor } from './core/security/hide-cost.interceptor.js';
+import { PrismaExceptionFilter } from './core/filters/prisma-exception.filter.js';
+import { HealthController } from './core/health/health.controller.js';
 import { ConfigModule } from '@nestjs/config';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 
@@ -41,7 +44,10 @@ import { PricingModule } from './core/pricing/pricing.module.js';
     PrismaModule,
     PricingModule,
   ],
+  controllers: [HealthController],
   providers: [
+    { provide: APP_INTERCEPTOR, useClass: HideCostInterceptor },
+    { provide: APP_FILTER, useClass: PrismaExceptionFilter },
     {
       provide: APP_GUARD,
       useClass: ThrottlerGuard,

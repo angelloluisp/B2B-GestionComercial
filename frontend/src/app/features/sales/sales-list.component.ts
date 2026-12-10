@@ -1,3 +1,4 @@
+import { AuthService } from '../../core/services/auth.service';
 import {
   Component,
   OnInit,
@@ -83,6 +84,7 @@ type SalesTab = 'SALES' | 'RETURNS' | 'VOUCHERS';
         [salesCount]="activeSalesCount()"
         [invoicesCount]="invoicesCount()"
         [averageMargin]="grossMargin()"
+        [showMargin]="canSeeCosts()"
       />
 
       <!-- PESTAÑAS DE NAVEGACIÓN -->
@@ -391,6 +393,7 @@ type SalesTab = 'SALES' | 'RETURNS' | 'VOUCHERS';
 })
 export class SalesListComponent implements OnInit {
   private readonly salesApi = inject(SalesApiService);
+  private readonly authService = inject(AuthService);
   private readonly toast = inject(ToastService);
   private readonly router = inject(Router);
 
@@ -473,6 +476,8 @@ export class SalesListComponent implements OnInit {
       error: () => undefined,
     });
   }
+
+  canSeeCosts = computed(() => this.authService.currentUser()?.role !== 'SELLER');
 
   retryInvoice(sale: Sale): void {
     this.salesApi.retryInvoice(sale.id).subscribe({

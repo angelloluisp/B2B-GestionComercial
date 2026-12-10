@@ -45,8 +45,9 @@ export class UserController {
     async update(
         @Param('id', new ParseUUIDPipe()) id: string,
         @Body() dto: UpdateUserDto,
+        @Req() req: { user: { id?: string; userId?: string; sub?: string } },
     ) {
-        return this.usersService.update(id, dto);
+        return this.usersService.update(id, dto, req.user.id ?? req.user.userId ?? req.user.sub);
     }
 
     @Patch(':id/toggle-status')

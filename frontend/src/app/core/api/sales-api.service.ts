@@ -17,8 +17,10 @@ export class SalesApiService {
   private readonly http = inject(HttpClient);
   private readonly baseUrl = `${environment.apiUrl}/sales`;
 
-  createSale(payload: CreateSalePayload): Observable<Sale> {
-    return this.http.post<Sale>(this.baseUrl, payload);
+  createSale(payload: CreateSalePayload, idempotencyKey?: string): Observable<Sale> {
+    return this.http.post<Sale>(this.baseUrl, payload, {
+      headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {},
+    });
   }
 
   getAll(): Observable<Sale[]> {

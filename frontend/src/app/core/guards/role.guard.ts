@@ -15,11 +15,5 @@ export const roleGuard: CanActivateFn = (route) => {
     }
 
     // Redirección segura según el rol para evitar bucles
-    if (user?.role === 'WAREHOUSE') {
-        router.navigate(['/catalog']);
-    } else {
-        router.navigate(['/proformas/create']);
-    }
-
-    return false;
+    return router.createUrlTree([user?.role === 'WAREHOUSE' ? '/catalog' : '/proformas/create']);
 };

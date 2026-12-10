@@ -5,6 +5,7 @@ import {
   Optional,
   BadRequestException,
   NotFoundException,
+  ConflictException,
 } from '@nestjs/common';
 import { SALES_REPOSITORY } from '../../domain/repositories/sales.repository.interface.js';
 import type {
@@ -30,7 +31,17 @@ export class SalesService {
     @Optional() private readonly pricingCalculator?: PricingCalculatorService,
   ) {}
 
-  async createSale(dto: CreateSaleDto, sellerId: string) {
+  async createSale(
+    dto: CreateSaleDto,
+    sellerId: string,
+    options: { idempotencyKey?: string; onlyOwn?: boolean } = {},
+  ) {
+    // Un reintento del mismo cobro devuelve la venta ya registrada
+    if (options.idempotencyKey) {
+      const existing = await this.findByKey(options.idempotencyKey, sellerId);
+      if (existing) return existing;
+    }
+
     if (!dto.items || dto.items.length === 0) {
       throw new BadRequestException('Debe incluir al menos un ítem.');
     }
@@ -58,7 +69,7 @@ export class SalesService {
         include: { details: true },
       });
 
-      if (!proforma) {
+      if (!proforma || (options.onlyOwn && proforma.sellerId !== sellerId)) {
         throw new NotFoundException('La proforma referenciada no existe.');
       }
 
@@ -290,7 +301,9 @@ export class SalesService {
       : undefined;
 
     if (!requiresSplit) {
-      const [createdSale] = await this.salesRepo.createSales(
+      const [createdSale] = await this.saveSales(
+        options.idempotencyKey,
+        sellerId,
         [
           this.buildSale({
             items: processedItems,
@@ -316,7 +329,9 @@ export class SalesService {
     );
 
     // Las dos partes se guardan juntas: o quedan ambas o ninguna
-    const [fiscalSale, internalSale] = await this.salesRepo.createSales(
+    const [fiscalSale, internalSale] = await this.saveSales(
+      options.idempotencyKey,
+      sellerId,
       [
         this.buildSale({
           items: taxableItems,
@@ -354,6 +369,44 @@ export class SalesService {
       wasSplit: true,
       splitInternalSale: internalSale,
     };
+  }
+
+  private async findByKey(idempotencyKey: string, sellerId: string) {
+    const sale = await this.prisma.sale.findUnique({
+      where: { idempotencyKey },
+      select: { id: true, sellerId: true },
+    });
+    if (!sale) return null;
+    if (sale.sellerId !== sellerId) {
+      throw new ConflictException('La clave de la operación ya fue utilizada.');
+    }
+    return this.salesRepo.findSaleById(sale.id);
+  }
+
+  private async saveSales(
+    idempotencyKey: string | undefined,
+    sellerId: string,
+    sales: CreateSaleData[],
+    voucher?: { id: string; customerId: string },
+  ) {
+    if (idempotencyKey) sales[0] = { ...sales[0], idempotencyKey };
+    try {
+      return await this.salesRepo.createSales(sales, voucher);
+    } catch (error) {
+      // Dos envíos simultáneos del mismo cobro: gana uno y el otro lo recibe
+      const existing =
+        idempotencyKey && (await this.findByKey(idempotencyKey, sellerId));
+      if (existing) {
+        throw new ConflictException(
+          `Este cobro ya se registró como ${existing.code}.`,
+        );
+      }
+      throw error;
+    }
+  }
+
+  async assertCanAccess(saleId: string, onlySellerId?: string) {
+    if (onlySellerId) await this.getSaleById(saleId, onlySellerId);
   }
 
   /** Reintenta el envío de un comprobante pendiente o rechazado */
@@ -536,12 +589,16 @@ export class SalesService {
     return { fiscalPayments, internalPayments };
   }
 
-  async getAllSales() {
-    return this.salesRepo.findAllSales();
+  async getAllSales(sellerId?: string) {
+    return this.salesRepo.findAllSales(sellerId);
   }
 
-  async getSaleById(id: string) {
-    return this.salesRepo.findSaleById(id);
+  async getSaleById(id: string, onlySellerId?: string) {
+    const sale = await this.salesRepo.findSaleById(id);
+    if (onlySellerId && sale.sellerId !== onlySellerId) {
+      throw new NotFoundException('Venta no encontrada.');
+    }
+    return sale;
   }
 
   async cancelSale(saleId: string, userId: string, reason: string) {

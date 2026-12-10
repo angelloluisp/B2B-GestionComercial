@@ -16,8 +16,9 @@ import {
 export class SaleReturnsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findAll() {
+  async findAll(sellerId?: string) {
     return this.prisma.saleReturn.findMany({
+      ...(sellerId ? { where: { sale: { sellerId } } } : {}),
       orderBy: { createdAt: 'desc' },
       include: {
         sale: {

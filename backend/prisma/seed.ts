@@ -5,6 +5,11 @@ import * as bcrypt from 'bcryptjs';
 const prisma = new PrismaClient();
 
 async function main(): Promise<void> {
+    // El seed borra todas las tablas: nunca en producción por accidente
+    if (process.env['NODE_ENV'] === 'production' && process.env['ALLOW_DESTRUCTIVE_SEED'] !== 'true') {
+        throw new Error('El seed borra todos los datos y está bloqueado en producción.');
+    }
+
     console.log('Iniciando seeding con RBAC dinámico, inventario multi-proveedor y proformas de prueba...');
 
     // 1. Limpieza en orden estricto de dependencias foráneas

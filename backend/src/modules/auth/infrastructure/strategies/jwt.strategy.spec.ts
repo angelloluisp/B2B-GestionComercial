@@ -38,7 +38,7 @@ describe('JwtStrategy', () => {
     expect(result).toEqual(mockPayload);
     expect(prisma.user.findUnique).toHaveBeenCalledWith({
       where: { id: 'user-uuid-1234' },
-      select: { id: true, role: true, isActive: true },
+      select: { id: true, role: true, isActive: true, tokenVersion: true },
     });
   });
 
@@ -82,6 +82,19 @@ describe('JwtStrategy', () => {
       new UnauthorizedException(
         'Token inválido: identificador de usuario ausente.',
       ),
+    );
+  });
+
+  it('debe rechazar un token emitido antes del cambio de contraseña', async () => {
+    prisma.user.findUnique.mockResolvedValue({
+      id: 'user-uuid-1234',
+      role: 'ADMIN',
+      isActive: true,
+      tokenVersion: 1,
+    });
+
+    await expect(strategy.validate(mockPayload)).rejects.toThrow(
+      /sesión ya no es válida/,
     );
   });
 });

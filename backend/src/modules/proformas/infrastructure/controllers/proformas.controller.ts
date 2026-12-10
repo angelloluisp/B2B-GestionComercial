@@ -1,5 +1,5 @@
 // backend/src/modules/proformas/infrastructure/controllers/proforma.controller.ts
-import { Controller, Post, Body, Get, Query, Param, Patch, UseGuards, ParseUUIDPipe, Req, Res } from '@nestjs/common';
+import { Controller, Post, Body, Get, Query, Param, Patch, UseGuards, ParseUUIDPipe, ParseEnumPipe, NotFoundException, Req, Res } from '@nestjs/common';
 import { ProformaService } from '../../application/services/proformas.service.js';
 import { CreateProformaDto } from '../../application/dtos/create-proforma.dto.js';
 import { RejectProformaDto } from '../../application/dtos/reject-proforma.dto.js';
@@ -39,19 +39,40 @@ export class ProformaController {
         return this.proformaService.create(this.extractUserId(req.user), dto);
     }
 
+    /** El vendedor solo accede a sus proformas */
+    private ownerScope(user: AuthenticatedUser): string | undefined {
+        return user.role === Role.SELLER ? this.extractUserId(user) : undefined;
+    }
+
+    private async assertCanAccess(id: string, user: AuthenticatedUser) {
+        const owner = this.ownerScope(user);
+        if (!owner) return;
+        const proforma = await this.proformaService.findById(id);
+        if (proforma.sellerId !== owner) throw new NotFoundException('Proforma no encontrada');
+    }
+
     @Get()
     @Roles(Role.ADMIN, Role.MANAGER, Role.SELLER, Role.WAREHOUSE)
     async findAll(
-        @Query('customerId') customerId?: string,
-        @Query('sellerId') sellerId?: string,
-        @Query('status') status?: ProformaStatus,
+        @Req() req: RequestWithUser,
+        @Query('customerId', new ParseUUIDPipe({ optional: true })) customerId?: string,
+        @Query('sellerId', new ParseUUIDPipe({ optional: true })) sellerId?: string,
+        @Query('status', new ParseEnumPipe(ProformaStatus, { optional: true })) status?: ProformaStatus,
     ): Promise<ProformaWithDetails[]> {
-        return this.proformaService.findAll({ customerId, sellerId, status });
+        return this.proformaService.findAll({
+            customerId,
+            sellerId: this.ownerScope(req.user) ?? sellerId,
+            status,
+        });
     }
 
     @Get(':id')
     @Roles(Role.ADMIN, Role.MANAGER, Role.SELLER, Role.WAREHOUSE)
-    async findById(@Param('id', new ParseUUIDPipe()) id: string): Promise<ProformaWithDetails> {
+    async findById(
+        @Req() req: RequestWithUser,
+        @Param('id', new ParseUUIDPipe()) id: string,
+    ): Promise<ProformaWithDetails> {
+        await this.assertCanAccess(id, req.user);
         return this.proformaService.findById(id);
     }
 
@@ -77,9 +98,11 @@ export class ProformaController {
     @Get(':id/pdf')
     @Roles(Role.ADMIN, Role.MANAGER, Role.SELLER, Role.WAREHOUSE)
     async downloadPdf(
+        @Req() req: RequestWithUser,
         @Param('id', new ParseUUIDPipe()) id: string,
         @Res() res: Response,
     ): Promise<void> {
+        await this.assertCanAccess(id, req.user);
         const { buffer, fileName } = await this.proformaService.generatePdf(id);
 
         res.set({
@@ -98,6 +121,7 @@ export class ProformaController {
         @Param('id', new ParseUUIDPipe()) id: string,
         @Body('reason') reason?: string,
     ): Promise<ProformaWithDetails> {
+        await this.assertCanAccess(id, req.user);
         return this.proformaService.cancelProforma(id, this.extractUserId(req.user), reason);
     }
 }

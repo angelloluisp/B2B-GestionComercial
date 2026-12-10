@@ -58,6 +58,8 @@ export const routes: Routes = [
       },
       {
         path: 'sales',
+        canActivate: [roleGuard],
+        data: { roles: ['ADMIN', 'MANAGER', 'SELLER'] },
         children: [
           {
             path: '',
