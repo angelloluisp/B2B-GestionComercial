@@ -4,7 +4,6 @@ import { SalesService } from './sales.service.js';
 import { BadRequestException } from '@nestjs/common';
 import type { ISalesRepository } from '../../domain/repositories/sales.repository.interface.js';
 import type { CreateSaleDto } from '../dtos/create-sale.dto.js';
-import { NubefactService } from '../../infrastructure/services/nubefact.service.js';
 
 describe('SalesService', () => {
   let service: SalesService;
@@ -16,6 +15,7 @@ describe('SalesService', () => {
     };
     product: { findMany: ReturnType<typeof vi.fn> };
   };
+  let nubefact: { emitComprobante: ReturnType<typeof vi.fn> };
   const baseItem = {
     productId: 'b1d03cb4-77bf-4f51-b8ea-b1981775f0a1',
     supplierId: 'c2d03cb4-77bf-4f51-b8ea-b1981775f0a2',
@@ -27,9 +27,8 @@ describe('SalesService', () => {
   beforeEach(() => {
     repository = {
       findCustomerById: vi.fn(),
-      countTotalSales: vi.fn(),
-      countSalesBySeries: vi.fn(),
-      executeSaleTransaction: vi.fn(),
+      createSales: vi.fn(),
+      updateInvoice: vi.fn(),
       findAllSales: vi.fn(),
       findSaleById: vi.fn(),
       cancelSale: vi.fn(),
@@ -59,7 +58,7 @@ describe('SalesService', () => {
       },
     };
 
-    const nubefactService = {
+    nubefact = {
       emitComprobante: vi.fn().mockResolvedValue({
         accepted: true,
         externalId: 'MOCK-EXT-001',
@@ -71,7 +70,7 @@ describe('SalesService', () => {
     service = new SalesService(
       repository as ISalesRepository,
       prisma as any,
-      nubefactService as any,
+      nubefact as any,
     );
   });
 
@@ -80,12 +79,6 @@ describe('SalesService', () => {
       id: 'cust-uuid',
       documentNumber: '71234567',
     } as any);
-    vi.mocked(repository.countTotalSales!).mockResolvedValue(1);
-    vi.mocked(repository.countSalesBySeries!).mockResolvedValue(1);
-    vi.mocked(repository.executeSaleTransaction!).mockResolvedValue({
-      id: 'sale-uuid',
-    } as any);
-
     // Cliente intenta enviar unitPrice = 0 con pago 0
     const zeroPriceItem = { ...baseItem, unitPrice: 0 };
     const dto: CreateSaleDto = {
@@ -245,12 +238,9 @@ describe('SalesService', () => {
       id: 'cust-uuid',
       documentNumber: '71234567',
     } as any);
-    vi.mocked(repository.countTotalSales!).mockResolvedValue(5);
-    vi.mocked(repository.countSalesBySeries!).mockResolvedValue(10);
-    vi.mocked(repository.executeSaleTransaction!).mockResolvedValue({
-      id: 'sale-uuid',
-      code: 'VNT-2026-00006',
-    } as any);
+    vi.mocked(repository.createSales!).mockResolvedValue([
+      { id: 'sale-uuid', invoice: { type: 'NOTA_VENTA' } },
+    ]);
 
     const dto: CreateSaleDto = {
       customerId: 'cust-uuid',
@@ -261,18 +251,79 @@ describe('SalesService', () => {
 
     await service.createSale(dto, 'seller-uuid');
 
-    expect(repository.executeSaleTransaction).toHaveBeenCalledWith(
-      expect.objectContaining({
-        totalAmount: 100,
-        subtotal: 84.75, // 100 / 1.18 = 84.745... -> redondeado a 84.75
-        igvAmount: 15.25, // 100 - 84.75 = 15.25
-        invoice: expect.objectContaining({
-          type: 'BOLETA',
-          series: 'B001',
-          correlative: 11,
-          fullCode: 'B001-0000011',
+    expect(repository.createSales).toHaveBeenCalledWith(
+      [
+        expect.objectContaining({
+          totalAmount: 100,
+          subtotal: 84.75, // 100 / 1.18 = 84.745... -> redondeado a 84.75
+          igvAmount: 15.25, // 100 - 84.75 = 15.25
+          // El correlativo lo asigna el repositorio dentro de la transacción
+          invoice: {
+            type: 'BOLETA',
+            series: 'B001',
+            status: 'PENDING_TRANSMISSION',
+          },
         }),
-      }),
+      ],
+      undefined,
     );
+  });
+
+  it('no debe llamar a NubeFact si la venta no se pudo guardar', async () => {
+    vi.mocked(repository.findCustomerById!).mockResolvedValue({
+      id: 'cust-uuid',
+      documentNumber: '71234567',
+    } as any);
+    vi.mocked(repository.createSales!).mockRejectedValue(
+      new BadRequestException('Stock insuficiente'),
+    );
+
+    await expect(
+      service.createSale(
+        {
+          customerId: 'cust-uuid',
+          invoiceType: 'BOLETA',
+          items: [baseItem],
+          payments: [{ method: 'CASH', amount: 100 }],
+        },
+        'seller-uuid',
+      ),
+    ).rejects.toThrow('Stock insuficiente');
+    expect(nubefact.emitComprobante).not.toHaveBeenCalled();
+  });
+
+  it('debe rechazar Precio 3 con una proforma aprobada de otro cliente o por más cantidad', async () => {
+    const proforma = {
+      id: 'prof',
+      status: 'APPROVED',
+      customerId: 'otro-cliente',
+      expiresAt: new Date(Date.now() + 100000),
+      details: [
+        { productId: baseItem.productId, priceTier: 3, quantity: 2, unitPrice: 36 },
+      ],
+    };
+    prisma.proforma.findUnique.mockResolvedValue(proforma);
+    const dto: CreateSaleDto = {
+      proformaId: 'prof',
+      customerId: 'cust-uuid',
+      invoiceType: 'BOLETA',
+      items: [{ ...baseItem, priceTier: 3 }],
+      payments: [{ method: 'CASH', amount: 72 }],
+    };
+
+    await expect(service.createSale(dto, 'seller-uuid')).rejects.toThrow(
+      'pertenece a otro cliente',
+    );
+
+    prisma.proforma.findUnique.mockResolvedValue({
+      ...proforma,
+      customerId: 'cust-uuid',
+    });
+    await expect(
+      service.createSale(
+        { ...dto, items: [{ ...baseItem, priceTier: 3, quantity: 60 }] },
+        'seller-uuid',
+      ),
+    ).rejects.toThrow('La cantidad supera la aprobada');
   });
 });

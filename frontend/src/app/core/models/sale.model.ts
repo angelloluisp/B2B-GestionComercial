@@ -42,6 +42,7 @@ export interface InvoiceItem {
   status: InvoiceStatus;
   externalId?: string;
   cdrHash?: string;
+  pdfUrl?: string;
   errorMessage?: string;
   issuedAt: string;
 }

@@ -1,4 +1,6 @@
 // frontend/src/app/features/proformas/components/cotizador/cotizador.component.ts
+import { Subject, of, timer, catchError, debounce, debounceTime, switchMap } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Component, OnInit, HostListener, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -141,21 +143,49 @@ export class CotizadorComponent implements OnInit {
     }
   }
 
-  // Búsqueda Clientes
-  onCustomerQueryChange(val: string): void {
-    this.customerQuery.set(val);
-    if (!val || val.trim().length < 2) {
-      this.customerSearchResults.set([]);
-      return;
-    }
-    this.isSearchingCustomer.set(true);
-    this.customersApi.search(val.trim(), 5).subscribe({
-      next: (res) => {
+  // Búsqueda Clientes: espera a que se deje de teclear y descarta respuestas viejas
+  private readonly customerTerm$ = new Subject<string>();
+  private readonly productSearch$ = new Subject<number>();
+
+  constructor() {
+    this.customerTerm$
+      .pipe(
+        debounceTime(300),
+        switchMap((term) =>
+          term.length < 2
+            ? of<Customer[]>([])
+            : this.customersApi.search(term, 5).pipe(catchError(() => of<Customer[]>([]))),
+        ),
+        takeUntilDestroyed(),
+      )
+      .subscribe((res) => {
         this.customerSearchResults.set(res);
         this.isSearchingCustomer.set(false);
-      },
-      error: () => this.isSearchingCustomer.set(false),
-    });
+      });
+
+    this.productSearch$
+      .pipe(
+        debounce((delay) => timer(delay)),
+        switchMap(() => {
+          const category = this.productCategory() === 'Todas' ? undefined : this.productCategory();
+          return this.productsApi
+            .search({ query: this.productQuery(), category, limit: 8 })
+            .pipe(catchError(() => of(null)));
+        }),
+        takeUntilDestroyed(),
+      )
+      .subscribe((items) => {
+        if (items) this.productSearchResults.set(items);
+        this.isSearchingProduct.set(false);
+      });
+  }
+
+  onCustomerQueryChange(val: string): void {
+    this.customerQuery.set(val);
+    const term = val?.trim() ?? '';
+    if (term.length < 2) this.customerSearchResults.set([]);
+    this.isSearchingCustomer.set(term.length >= 2);
+    this.customerTerm$.next(term);
   }
 
   selectCustomer(customer: Customer): void {
@@ -178,7 +208,7 @@ export class CotizadorComponent implements OnInit {
       return;
     }
 
-    this.searchProducts();
+    this.searchProducts(300);
   }
 
   setCategory(cat: string): void {
@@ -186,22 +216,9 @@ export class CotizadorComponent implements OnInit {
     this.searchProducts();
   }
 
-  searchProducts(): void {
+  searchProducts(delayMs = 0): void {
     this.isSearchingProduct.set(true);
-    const cat = this.productCategory() === 'Todas' ? undefined : this.productCategory();
-    this.productsApi
-      .search({
-        query: this.productQuery(),
-        category: cat,
-        limit: 8,
-      })
-      .subscribe({
-        next: (items) => {
-          this.productSearchResults.set(items);
-          this.isSearchingProduct.set(false);
-        },
-        error: () => this.isSearchingProduct.set(false),
-      });
+    this.productSearch$.next(delayMs);
   }
 
   // Gestión interactiva del Proveedor activo en la tarjeta

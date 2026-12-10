@@ -652,6 +652,8 @@ export class AdminLayoutComponent implements OnInit {
       event.preventDefault();
       this.router.navigate(['/proformas/create']);
     } else if (event.key === 'F8') {
+      // Estas pantallas usan F8 para su propia acción (cobrar, aprobar, guardar)
+      if (/^\/(sales\/checkout|approvals|catalog)/.test(this.router.url)) return;
       if (this.canAccessSales()) {
         event.preventDefault();
         this.router.navigate(['/sales/checkout']);

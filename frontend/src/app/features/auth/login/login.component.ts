@@ -202,14 +202,7 @@ export class LoginComponent {
 
   // Bandera de modo demo controlada por el build/environment
   // En login.component.ts:
-  public readonly isDemo = signal<boolean>(
-    typeof window !== 'undefined' && (
-      window.location.hostname === 'localhost' ||
-      window.location.hostname.includes('127.0.0.1') ||
-      window.location.hostname.includes('demo') ||
-      (environment as Record<string, unknown>)['isDemo'] === true
-    )
-  );
+  public readonly isDemo = signal<boolean>(environment.demoCredentials !== null);
   public showPassword = signal(false);
   public isLoading = signal(false);
   public errorMessage = signal<string | null>(null);
@@ -233,10 +226,9 @@ export class LoginComponent {
    * Autocompleta las credenciales de prueba y ejecuta el login directamente
    */
   public fillDemoCredentials(): void {
-    this.loginForm.patchValue({
-      email: 'demo@jysoluciones.tech',
-      password: 'Demo2026!'
-    });
+    const credentials = environment.demoCredentials;
+    if (!credentials) return;
+    this.loginForm.patchValue(credentials);
     this.onSubmit();
   }
 

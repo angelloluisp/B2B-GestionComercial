@@ -1,13 +1,32 @@
-import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, Logger } from '@nestjs/common';
 import { PrismaService } from '../../../../core/prisma/prisma.service.js';
 import { CreateUserDto } from '../dtos/create-user.dto.js';
 import { UpdateUserDto } from '../dtos/update-user.dto.js';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
+import { MailService } from '../../../../core/mail/mail.service.js';
 
 @Injectable()
 export class UsersService {
-    constructor(private readonly prisma: PrismaService) { }
+    private readonly logger = new Logger(UsersService.name);
+
+    constructor(
+        private readonly prisma: PrismaService,
+        private readonly mailService: MailService,
+    ) { }
+
+    /** Envía el enlace por correo. Solo en desarrollo lo muestra en consola. */
+    private async deliverLink(email: string, token: string) {
+        try {
+            await this.mailService.sendPasswordResetEmail(email, token);
+        } catch {
+            this.logger.error(`No se pudo enviar el correo de acceso a ${email}`);
+        }
+        if (process.env['NODE_ENV'] !== 'production') {
+            const base = (process.env['FRONTEND_URL'] || 'http://localhost:4200').replace(/\/$/, '');
+            this.logger.log(`[SOLO DESARROLLO] ${base}/reset-password?token=${token}`);
+        }
+    }
 
     async findAll() {
         return this.prisma.user.findMany({
@@ -89,10 +108,7 @@ export class UsersService {
             },
         });
 
-        console.info(`\n================= [INVITACIÓN / ACTIVACIÓN DE CUENTA] =================`);
-        console.info(`Colaborador: ${user.email}`);
-        console.info(`Enlace de activación: http://localhost:4200/auth/reset-password?token=${token}`);
-        console.info(`=======================================================================\n`);
+        await this.deliverLink(user.email, token);
 
         return user;
     }
@@ -156,10 +172,7 @@ export class UsersService {
             },
         });
 
-        console.info(`\n================= [RESETEO MANUAL SOLICITADO POR ADMIN] =================`);
-        console.info(`Colaborador: ${user.email}`);
-        console.info(`Enlace de restablecimiento: http://localhost:4200/auth/reset-password?token=${token}`);
-        console.info(`==========================================================================\n`);
+        await this.deliverLink(user.email, token);
 
         return { message: `Enlace de restablecimiento generado para ${user.email}` };
     }

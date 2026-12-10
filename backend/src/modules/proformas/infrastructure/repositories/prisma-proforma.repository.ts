@@ -9,6 +9,7 @@ import type {
     SearchProformaFilters,
 } from '../../domain/repositories/proforma.repository.interface.js';
 import type { Prisma } from '@prisma/client';
+import { nextSequence } from '../../../../core/sequence/next-sequence.js';
 
 @Injectable()
 export class PrismaProformaRepository implements IProformaRepository {
@@ -129,15 +130,8 @@ export class PrismaProformaRepository implements IProformaRepository {
             select: { code: true },
         });
 
-        let nextNumber = 1;
-
-        if (lastProforma?.code) {
-            const parts = lastProforma.code.split('-');
-            const lastSequence = parseInt(parts[parts.length - 1], 10);
-            if (!isNaN(lastSequence)) {
-                nextNumber = lastSequence + 1;
-            }
-        }
+        const lastNumber = Number(lastProforma?.code.split('-').pop()) || 0;
+        const nextNumber = await nextSequence(this.prisma, `PROF-${currentYear}`, lastNumber);
 
         return `${prefix}${nextNumber.toString().padStart(4, '0')}`;
     }

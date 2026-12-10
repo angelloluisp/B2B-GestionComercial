@@ -1,5 +1,4 @@
 export interface CreateSaleData {
-  code: string;
   proformaId?: string | null;
   customerId: string;
   sellerId: string;
@@ -7,6 +6,8 @@ export interface CreateSaleData {
   igvAmount: number;
   totalAmount: number;
   notes?: string;
+  /** Texto que enlaza con la venta creada justo antes en la misma operación */
+  linkNote?: (previousCode: string) => string;
   items: {
     productId: string;
     supplierId: string;
@@ -26,22 +27,28 @@ export interface CreateSaleData {
   invoice: {
     type: 'BOLETA' | 'FACTURA' | 'NOTA_VENTA';
     series: string;
-    correlative: number;
-    fullCode: string;
-    status?: 'PENDING_TRANSMISSION' | 'ACCEPTED' | 'REJECTED' | 'ANULLED';
-    externalId?: string | null;
-    qrCodeUrl?: string | null;
-    cdrHash?: string | null;
-    errorMessage?: string | null;
+    status: 'PENDING_TRANSMISSION' | 'ACCEPTED';
   };
+}
+
+export interface InvoiceUpdate {
+  status: 'PENDING_TRANSMISSION' | 'ACCEPTED' | 'REJECTED';
+  externalId?: string | null;
+  qrCodeUrl?: string | null;
+  pdfUrl?: string | null;
+  cdrHash?: string | null;
+  errorMessage?: string | null;
 }
 
 export const SALES_REPOSITORY = Symbol('SALES_REPOSITORY');
 
 export interface ISalesRepository {
-  countTotalSales(): Promise<number>;
-  countSalesBySeries(series: string): Promise<number>;
-  executeSaleTransaction(data: CreateSaleData): Promise<any>;
+  /** Crea todas las ventas de una operación en una sola transacción */
+  createSales(
+    sales: CreateSaleData[],
+    voucher?: { id: string; customerId: string },
+  ): Promise<any[]>;
+  updateInvoice(saleId: string, data: InvoiceUpdate): Promise<any>;
   findSaleById(id: string): Promise<any>;
   findAllSales(): Promise<any[]>;
   cancelSale(

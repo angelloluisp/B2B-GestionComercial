@@ -7,6 +7,8 @@ import {
   IsArray,
   ValidateNested,
   Min,
+  Max,
+  IsInt,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 
@@ -56,8 +58,9 @@ export class SaleDetailItemDto {
   @IsNotEmpty()
   supplierId!: string;
 
-  @IsNumber()
+  @IsInt()
   @Min(1)
+  @Max(100000)
   quantity!: number;
 
   @IsNumber()

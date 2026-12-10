@@ -2,10 +2,15 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
 } from '@nestjs/common';
 import { PrismaService } from '../../../../core/prisma/prisma.service.js';
 import { Prisma, ReturnCondition } from '@prisma/client';
 import type { CreateSaleReturnDto } from '../dtos/create-sale-return.dto.js';
+import {
+  nextSequence,
+  formatCode,
+} from '../../../../core/sequence/next-sequence.js';
 
 @Injectable()
 export class SaleReturnsService {
@@ -71,37 +76,22 @@ export class SaleReturnsService {
       throw new BadRequestException(`El vale ${code} se encuentra vencido.`);
     }
 
-    return this.prisma.creditVoucher.update({
-      where: { id: voucher.id },
+    const claimed = await this.prisma.creditVoucher.updateMany({
+      where: { id: voucher.id, status: 'ACTIVE' },
       data: {
         status: 'REDEEMED',
         redeemedAt: new Date(),
         ...(saleId ? { redeemedSaleId: saleId } : {}),
       },
     });
+    if (claimed.count !== 1) {
+      throw new ConflictException(`El vale ${code} ya fue utilizado.`);
+    }
+    return this.prisma.creditVoucher.findUnique({ where: { id: voucher.id } });
   }
 
   async createReturn(saleId: string, dto: CreateSaleReturnDto, userId: string) {
-    const MAX_RETRIES = 3;
-
-    for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
-      try {
-        return await this.executeCreateReturnTx(saleId, dto, userId);
-      } catch (error: unknown) {
-        const isUniqueCollision =
-          error instanceof Prisma.PrismaClientKnownRequestError &&
-          error.code === 'P2002';
-
-        if (isUniqueCollision && attempt < MAX_RETRIES) {
-          continue;
-        }
-        throw error;
-      }
-    }
-
-    throw new BadRequestException(
-      'No se pudo generar un correlativo único para la devolución. Intente nuevamente.',
-    );
+    return this.executeCreateReturnTx(saleId, dto, userId);
   }
 
   private async executeCreateReturnTx(
@@ -110,6 +100,9 @@ export class SaleReturnsService {
     userId: string,
   ) {
     return this.prisma.$transaction(async (tx) => {
+      // Bloquea la venta: devoluciones y anulaciones simultáneas hacen cola
+      await tx.$queryRaw`SELECT id FROM "Sale" WHERE id = ${saleId}::uuid FOR UPDATE`;
+
       const sale = await tx.sale.findUnique({
         where: { id: saleId },
         include: {
@@ -150,30 +143,42 @@ export class SaleReturnsService {
         condition: ReturnCondition;
       }> = [];
 
-      for (const reqItem of dto.items) {
-        const soldDetail = sale.details.find(
+      // Sumar las líneas repetidas ANTES de validar las cantidades
+      const requested = new Map<string, (typeof dto.items)[number]>();
+      for (const item of dto.items) {
+        const key = `${item.productId}_${item.supplierId}`;
+        const quantity = (requested.get(key)?.quantity ?? 0) + item.quantity;
+        requested.set(key, { ...item, quantity });
+      }
+
+      for (const [key, reqItem] of requested) {
+        const soldDetails = sale.details.filter(
           (d) =>
             d.productId === reqItem.productId &&
             d.supplierId === reqItem.supplierId,
         );
 
-        if (!soldDetail) {
+        if (soldDetails.length === 0) {
           throw new BadRequestException(
             'Uno de los productos seleccionados no pertenece a esta venta o proveedor.',
           );
         }
 
-        const key = `${reqItem.productId}_${reqItem.supplierId}`;
+        const soldQuantity = soldDetails.reduce((a, d) => a + d.quantity, 0);
+        const soldAmount = soldDetails.reduce(
+          (a, d) => a + Number(d.unitPrice) * d.quantity,
+          0,
+        );
         const previouslyReturned = alreadyReturnedMap.get(key) ?? 0;
-        const maxReturnable = soldDetail.quantity - previouslyReturned;
+        const maxReturnable = soldQuantity - previouslyReturned;
 
         if (reqItem.quantity > maxReturnable) {
           throw new BadRequestException(
-            `Cantidad excedida para "${soldDetail.product.name}". Máximo devolvible: ${maxReturnable} u.`,
+            `Cantidad excedida para "${soldDetails[0].product.name}". Máximo devolvible: ${maxReturnable} u.`,
           );
         }
 
-        const unitPrice = Number(soldDetail.unitPrice);
+        const unitPrice = Number((soldAmount / soldQuantity).toFixed(2));
         const subtotal = Number((unitPrice * reqItem.quantity).toFixed(2));
         totalRefund = Number((totalRefund + subtotal).toFixed(2));
 
@@ -208,15 +213,11 @@ export class SaleReturnsService {
       }
 
       const year = new Date().getFullYear();
-      const lastReturn = await tx.saleReturn.findFirst({
-        where: { code: { startsWith: `DEV-${year}-` } },
-        orderBy: { code: 'desc' },
-        select: { code: true },
-      });
-      const lastReturnSeq = lastReturn
-        ? Number(lastReturn.code.split('-').pop() || 0)
-        : 0;
-      const returnCode = `DEV-${year}-${String(lastReturnSeq + 1).padStart(4, '0')}`;
+      const returnCode = formatCode(
+        `DEV-${year}`,
+        await nextSequence(tx, `DEV-${year}`),
+        4,
+      );
 
       const shouldGenerateVoucher = dto.generateVoucher ?? true;
 
@@ -253,15 +254,11 @@ export class SaleReturnsService {
 
       let createdVoucher = null;
       if (shouldGenerateVoucher && totalRefund > 0) {
-        const lastVoucher = await tx.creditVoucher.findFirst({
-          where: { code: { startsWith: `VALE-${year}-` } },
-          orderBy: { code: 'desc' },
-          select: { code: true },
-        });
-        const lastVoucherSeq = lastVoucher
-          ? Number(lastVoucher.code.split('-').pop() || 0)
-          : 0;
-        const voucherCode = `VALE-${year}-${String(lastVoucherSeq + 1).padStart(4, '0')}`;
+        const voucherCode = formatCode(
+          `VALE-${year}`,
+          await nextSequence(tx, `VALE-${year}`),
+          4,
+        );
         const expiresAt = new Date();
         expiresAt.setDate(expiresAt.getDate() + 90); // Vigencia 90 días
 

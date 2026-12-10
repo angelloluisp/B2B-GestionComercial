@@ -33,6 +33,7 @@ interface SaleDocumentSummary {
   code: string;
   totalAmount: number;
   invoice?: {
+    errorMessage?: string;
     type: string;
     fullCode: string;
     status: string;
@@ -92,17 +93,21 @@ interface SaleDocumentSummary {
           </div>
 
           <div class="lg:col-span-4">
+            @for (key of [paymentFormKey()]; track key) {
             <app-checkout-payment-form
               [totalAmount]="totalAmount()"
               [taxableTotal]="taxableTotal()"
               [nonTaxableTotal]="nonTaxableTotal()"
               [customerDocument]="documentNumber()"
+              [customerId]="customerId()"
+              [customerAddress]="customerAddress()"
               [sunatEnabled]="sunatEnabled()"
               [hasStockError]="hasStockDeficit()"
               [isSubmitting]="isSubmitting()"
               (toggleSunat)="toggleSunatState()"
               (submitPayment)="processSale($event)"
             />
+            }
           </div>
         </div>
       } @else {
@@ -248,7 +253,7 @@ export class CheckoutComponent implements OnInit {
   customerName = signal<string>('');
   documentNumber = signal<string>('');
   customerAddress = signal<string | undefined>(undefined);
-  sunatEnabled = signal<boolean>(false);
+  sunatEnabled = signal<boolean>(true);
   isSubmitting = signal<boolean>(false);
   items = signal<CheckoutTableItem[]>([]);
   availableProformas = signal<ProformaDto[]>([]);
@@ -273,6 +278,8 @@ export class CheckoutComponent implements OnInit {
       .reduce((acc, i) => acc + i.subtotal, 0);
     return Number(sum.toFixed(2));
   });
+
+  paymentFormKey = computed(() => `${this.proformaId()}|${this.customerId()}`);
 
   totalAmount = computed(() => Number((this.taxableTotal() + this.nonTaxableTotal()).toFixed(2)));
 
@@ -476,6 +483,8 @@ export class CheckoutComponent implements OnInit {
     changeAmount?: number;
     operationCode?: string;
   }): void {
+    // Guardia síncrona: un segundo clic o F8 no genera otra venta
+    if (this.isSubmitting()) return;
     this.isSubmitting.set(true);
     const payload: CreateSalePayload = {
       proformaId: this.proformaId(),
@@ -500,9 +509,9 @@ export class CheckoutComponent implements OnInit {
       ],
     };
 
+    // Sin takeUntilDestroyed: cambiar de pantalla no debe cancelar un cobro
     this.salesApi
       .createSale(payload)
-      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (sale: unknown) => {
           this.isSubmitting.set(false);
@@ -514,7 +523,7 @@ export class CheckoutComponent implements OnInit {
             });
             return;
           }
-          this.toast.show(`Venta ${typedSale.code} emitida exitosamente.`, 'success');
+          this.showSaleResult(typedSale);
           this.router.navigate(['/sales']);
         },
         error: (err) => {
@@ -522,5 +531,25 @@ export class CheckoutComponent implements OnInit {
           this.toast.show(err.error?.message || 'Error al procesar la venta', 'error');
         },
       });
+  }
+
+  /** Informa el estado real del comprobante, no solo que la venta se guardó */
+  private showSaleResult(sale: SaleDocumentSummary): void {
+    const status = sale.invoice?.status;
+    if (status === 'REJECTED') {
+      this.toast.show(
+        `Venta ${sale.code} guardada, pero SUNAT rechazó el comprobante: ${sale.invoice?.errorMessage ?? 'sin detalle'}. Reintente desde el Historial.`,
+        'error',
+        10000,
+      );
+    } else if (status === 'PENDING_TRANSMISSION') {
+      this.toast.show(
+        `Venta ${sale.code} guardada. El comprobante quedó pendiente de SUNAT.`,
+        'info',
+        8000,
+      );
+    } else {
+      this.toast.show(`Venta ${sale.code} emitida exitosamente.`, 'success');
+    }
   }
 }

@@ -29,6 +29,10 @@ export class SalesApiService {
     return this.http.get<Sale>(`${this.baseUrl}/${id}`);
   }
 
+  retryInvoice(saleId: string): Observable<Sale> {
+    return this.http.post<Sale>(`${this.baseUrl}/${saleId}/invoice/retry`, {});
+  }
+
   cancelSale(saleId: string, reason: string): Observable<Sale> {
     return this.http.post<Sale>(`${this.baseUrl}/${saleId}/cancel`, { reason });
   }

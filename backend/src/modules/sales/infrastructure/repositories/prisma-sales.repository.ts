@@ -2,178 +2,217 @@ import {
   Injectable,
   BadRequestException,
   NotFoundException,
+  ConflictException,
 } from '@nestjs/common';
 import { PrismaService } from '../../../../core/prisma/prisma.service.js';
 import {
   ISalesRepository,
   CreateSaleData,
+  InvoiceUpdate,
 } from '../../domain/repositories/sales.repository.interface.js';
 import { Prisma } from '@prisma/client';
+import {
+  nextSequence,
+  formatCode,
+} from '../../../../core/sequence/next-sequence.js';
+
+const SALE_INCLUDE = {
+  customer: true,
+  details: { include: { product: true, supplier: true } },
+  payments: true,
+  invoice: true,
+} as const;
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 @Injectable()
 export class PrismaSalesRepository implements ISalesRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  async countTotalSales(): Promise<number> {
-    return this.prisma.sale.count();
-  }
-
-  async countSalesBySeries(series: string): Promise<number> {
-    return this.prisma.invoice.count({ where: { series } });
-  }
-
-  async executeSaleTransaction(data: CreateSaleData): Promise<any> {
+  async createSales(
+    sales: CreateSaleData[],
+    voucher?: { id: string; customerId: string },
+  ): Promise<any[]> {
     return this.prisma.$transaction(
       async (tx) => {
-        // 1. Validar y descontar stock por proveedor
-        for (const item of data.items) {
-          const isUUID =
-            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-              item.supplierId,
-            );
+        // 1. Descontar todo el stock primero, en orden fijo para evitar interbloqueos
+        const items = sales
+          .flatMap((sale) => sale.items)
+          .sort((a, b) => a.productId.localeCompare(b.productId));
+        for (const item of items) {
+          await this.takeStock(tx, item);
+        }
 
-          let stockRecord = null;
+        // 2. Crear ventas y comprobantes con correlativos atómicos
+        const year = new Date().getFullYear();
+        const created: { id: string; code: string }[] = [];
 
-          if (isUUID) {
-            const candidate = await tx.supplierProductStock.findUnique({
-              where: {
-                productId_supplierId: {
-                  productId: item.productId,
-                  supplierId: item.supplierId,
+        for (const data of sales) {
+          const code = formatCode(
+            `VNT-${year}`,
+            await nextSequence(tx, `VNT-${year}`),
+            5,
+          );
+          const correlative = await nextSequence(tx, data.invoice.series);
+          const fullCode = formatCode(data.invoice.series, correlative, 7);
+          const previous = created.at(-1);
+          const link =
+            previous && data.linkNote ? data.linkNote(previous.code) : null;
+
+          const sale = await tx.sale.create({
+            data: {
+              code,
+              proformaId: data.proformaId || null,
+              customerId: data.customerId,
+              sellerId: data.sellerId,
+              subtotal: new Prisma.Decimal(data.subtotal),
+              igvAmount: new Prisma.Decimal(data.igvAmount),
+              totalAmount: new Prisma.Decimal(data.totalAmount),
+              notes:
+                [data.notes, link].filter(Boolean).join(' | ') || undefined,
+              details: {
+                create: data.items.map((i) => ({
+                  productId: i.productId,
+                  supplierId: i.supplierId,
+                  quantity: i.quantity,
+                  unitPrice: new Prisma.Decimal(i.unitPrice),
+                  priceTier: i.priceTier,
+                  costPrice: new Prisma.Decimal(i.costPrice),
+                  subtotal: new Prisma.Decimal(i.subtotal),
+                })),
+              },
+              payments: {
+                create: data.payments.map((p) => ({
+                  method: p.method,
+                  amount: new Prisma.Decimal(p.amount),
+                  receivedAmount: p.receivedAmount
+                    ? new Prisma.Decimal(p.receivedAmount)
+                    : null,
+                  changeAmount: p.changeAmount
+                    ? new Prisma.Decimal(p.changeAmount)
+                    : null,
+                  operationCode: p.operationCode,
+                })),
+              },
+              invoice: {
+                create: {
+                  type: data.invoice.type,
+                  series: data.invoice.series,
+                  correlative,
+                  fullCode,
+                  status: data.invoice.status,
                 },
               },
-              include: { product: true },
-            });
+            },
+          });
+          created.push({ id: sale.id, code });
 
-            if (candidate && candidate.stock >= item.quantity) {
-              stockRecord = candidate;
-            }
-          }
-
-          if (!stockRecord) {
-            stockRecord = await tx.supplierProductStock.findFirst({
+          if (data.proformaId) {
+            // Reclamo atómico: dos cobros de la misma proforma no pueden pasar
+            const claimed = await tx.proforma.updateMany({
               where: {
-                productId: item.productId,
-                stock: { gte: item.quantity },
+                id: data.proformaId,
+                status: { notIn: ['CONVERTED', 'REJECTED'] },
               },
-              include: { product: true },
-              orderBy: { stock: 'desc' },
+              data: { status: 'CONVERTED' },
             });
-          }
-
-          if (!stockRecord) {
-            const anyStock = await tx.supplierProductStock.findFirst({
-              where: { productId: item.productId },
-              include: { product: true },
-              orderBy: { stock: 'desc' },
-            });
-
-            if (!anyStock) {
-              throw new BadRequestException(
-                'El repuesto no tiene existencias ni proveedores registrados en Kardex.',
+            if (claimed.count !== 1) {
+              throw new ConflictException(
+                'Esta proforma ya fue convertida o rechazada.',
               );
             }
-
-            throw new BadRequestException(
-              `Stock insuficiente para "${anyStock.product.name}". Disponible en mayor lote: ${anyStock.stock} u., Solicitado: ${item.quantity} u.`,
-            );
+            await tx.proformaStatusLog.create({
+              data: {
+                proformaId: data.proformaId,
+                status: 'CONVERTED',
+                changedById: data.sellerId,
+                reason: `Convertida a venta exitosa con código ${code} y comprobante ${fullCode}.`,
+              },
+            });
           }
-
-          item.supplierId = stockRecord.supplierId;
-          item.costPrice = Number(stockRecord.costPrice);
-
-          await tx.supplierProductStock.update({
-            where: { id: stockRecord.id },
-            data: { stock: { decrement: item.quantity } },
-          });
         }
 
-        // 2. Crear registro de venta
-        const sale = await tx.sale.create({
-          data: {
-            code: data.code,
-            proformaId: data.proformaId || null,
-            customerId: data.customerId,
-            sellerId: data.sellerId,
-            subtotal: new Prisma.Decimal(data.subtotal),
-            igvAmount: new Prisma.Decimal(data.igvAmount),
-            totalAmount: new Prisma.Decimal(data.totalAmount),
-            notes: data.notes,
-            details: {
-              create: data.items.map((i) => ({
-                productId: i.productId,
-                supplierId: i.supplierId,
-                quantity: i.quantity,
-                unitPrice: new Prisma.Decimal(i.unitPrice),
-                priceTier: i.priceTier,
-                costPrice: new Prisma.Decimal(i.costPrice),
-                subtotal: new Prisma.Decimal(i.subtotal),
-              })),
+        // 3. Canjear el vale dentro de la misma transacción
+        if (voucher) {
+          const claimed = await tx.creditVoucher.updateMany({
+            where: {
+              id: voucher.id,
+              customerId: voucher.customerId,
+              status: 'ACTIVE',
             },
-            payments: {
-              create: data.payments.map((p) => ({
-                method: p.method,
-                amount: new Prisma.Decimal(p.amount),
-                receivedAmount: p.receivedAmount
-                  ? new Prisma.Decimal(p.receivedAmount)
-                  : null,
-                changeAmount: p.changeAmount
-                  ? new Prisma.Decimal(p.changeAmount)
-                  : null,
-                operationCode: p.operationCode,
-              })),
-            },
-          },
-        });
-
-        // 3. Crear comprobante (Factura / Boleta / Nota de Venta) con respuesta NubeFact
-        await tx.invoice.create({
-          data: {
-            saleId: sale.id,
-            type: data.invoice.type,
-            series: data.invoice.series,
-            correlative: data.invoice.correlative,
-            fullCode: data.invoice.fullCode,
-            status: data.invoice.status || 'ACCEPTED',
-            cdrHash: data.invoice.cdrHash || null,
-            externalId: data.invoice.externalId || null,
-            qrCodeUrl: data.invoice.qrCodeUrl || null,
-            errorMessage: data.invoice.errorMessage || null,
-          },
-        });
-
-        // 4. Si proviene de proforma, actualizar estado
-        if (data.proformaId) {
-          await tx.proforma.update({
-            where: { id: data.proformaId },
-            data: { status: 'CONVERTED' },
-          });
-
-          await tx.proformaStatusLog.create({
             data: {
-              proformaId: data.proformaId,
-              status: 'CONVERTED',
-              changedById: data.sellerId,
-              reason: `Convertida a venta exitosa con código ${data.code} y comprobante ${data.invoice.fullCode}.`,
+              status: 'REDEEMED',
+              redeemedAt: new Date(),
+              redeemedSaleId: created[0].id,
             },
           });
+          if (claimed.count !== 1) {
+            throw new ConflictException('El vale ya no está disponible.');
+          }
         }
 
-        return await tx.sale.findUnique({
-          where: { id: sale.id },
-          include: {
-            customer: true,
-            details: { include: { product: true, supplier: true } },
-            payments: true,
-            invoice: true,
-          },
-        });
+        const result = [];
+        for (const sale of created) {
+          result.push(
+            await tx.sale.findUnique({
+              where: { id: sale.id },
+              include: SALE_INCLUDE,
+            }),
+          );
+        }
+        return result;
       },
-      {
-        maxWait: 10000,
-        timeout: 20000,
-      },
+      { maxWait: 10000, timeout: 20000 },
     );
+  }
+
+  /** Descuenta stock de forma condicional: nunca queda negativo */
+  private async takeStock(
+    tx: Prisma.TransactionClient,
+    item: CreateSaleData['items'][number],
+  ) {
+    const records = await tx.supplierProductStock.findMany({
+      where: { productId: item.productId },
+      include: { product: true },
+      orderBy: { stock: 'desc' },
+    });
+
+    if (records.length === 0) {
+      throw new BadRequestException(
+        'El repuesto no tiene existencias ni proveedores registrados en Kardex.',
+      );
+    }
+
+    // Primero el proveedor pedido; si no alcanza, el de mayor lote
+    const requested = UUID_RE.test(item.supplierId)
+      ? records.filter((r) => r.supplierId === item.supplierId)
+      : [];
+    const candidates = [
+      ...requested,
+      ...records.filter((r) => r.supplierId !== item.supplierId),
+    ];
+
+    for (const record of candidates) {
+      const { count } = await tx.supplierProductStock.updateMany({
+        where: { id: record.id, stock: { gte: item.quantity } },
+        data: { stock: { decrement: item.quantity } },
+      });
+      if (count === 1) {
+        item.supplierId = record.supplierId;
+        item.costPrice = Number(record.costPrice);
+        return;
+      }
+    }
+
+    throw new BadRequestException(
+      `Stock insuficiente para "${records[0].product.name}". Disponible en mayor lote: ${records[0].stock} u., Solicitado: ${item.quantity} u.`,
+    );
+  }
+
+  async updateInvoice(saleId: string, data: InvoiceUpdate): Promise<any> {
+    await this.prisma.invoice.update({ where: { saleId }, data });
+    return this.findSaleById(saleId);
   }
 
   async findSaleById(id: string): Promise<any> {
@@ -210,9 +249,16 @@ export class PrismaSalesRepository implements ISalesRepository {
     reason: string,
   ): Promise<any> {
     return this.prisma.$transaction(async (tx) => {
+      // Bloquea la venta: anulaciones y devoluciones simultáneas hacen cola
+      await tx.$queryRaw`SELECT id FROM "Sale" WHERE id = ${saleId}::uuid FOR UPDATE`;
+
       const sale = await tx.sale.findUnique({
         where: { id: saleId },
-        include: { details: true, invoice: true },
+        include: {
+          details: true,
+          invoice: true,
+          _count: { select: { returns: true } },
+        },
       });
 
       if (!sale) throw new NotFoundException('Venta no encontrada.');
@@ -220,6 +266,18 @@ export class PrismaSalesRepository implements ISalesRepository {
       if (sale.notes?.includes('[ANULADA]')) {
         throw new BadRequestException('Esta venta ya se encuentra anulada.');
       }
+
+      if (sale._count.returns > 0) {
+        throw new ConflictException(
+          'La venta tiene devoluciones registradas; no se puede anular.',
+        );
+      }
+
+      // El vale usado en esta venta vuelve a quedar disponible
+      await tx.creditVoucher.updateMany({
+        where: { redeemedSaleId: saleId, status: 'REDEEMED' },
+        data: { status: 'ACTIVE', redeemedAt: null, redeemedSaleId: null },
+      });
 
       for (const item of sale.details) {
         if (item.supplierId) {

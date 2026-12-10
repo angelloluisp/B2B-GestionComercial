@@ -1,10 +1,12 @@
 // backend/src/modules/sales/infrastructure/services/nubefact.service.ts
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 
 export interface NubefactEmitPayload {
   invoiceType: 'BOLETA' | 'FACTURA';
   series: string;
   correlative: number;
+  /** Fecha de la venta; al reintentar se conserva la original */
+  issuedAt?: Date;
   customer: {
     documentNumber: string;
     name: string;
@@ -24,7 +26,7 @@ export interface NubefactEmitPayload {
 }
 
 export interface NubefactEmitResponse {
-  accepted: boolean;
+  status: 'ACCEPTED' | 'PENDING_TRANSMISSION' | 'REJECTED';
   externalId: string;
   cdrHash: string;
   qrCodeUrl: string;
@@ -32,136 +34,203 @@ export interface NubefactEmitResponse {
   errorMessage?: string;
 }
 
+const TIMEOUT_MS = 10_000;
+/** Código de NubeFact: "Este documento ya existe" */
+const ALREADY_EXISTS = 23;
+
+const round2 = (n: number) => Number(n.toFixed(2));
+
+/** dd-mm-aaaa en hora de Perú, sin depender de la zona del servidor */
+export function limaDate(date: Date): string {
+  const parts = new Intl.DateTimeFormat('es-PE', {
+    timeZone: 'America/Lima',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).formatToParts(date);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value;
+  return `${get('day')}-${get('month')}-${get('year')}`;
+}
+
+/** Catálogo SUNAT: 6 RUC, 1 DNI, 4 carné de extranjería, '-' varios */
+export function documentType(documentNumber: string): string {
+  if (!documentNumber || /^0+$/.test(documentNumber)) return '-';
+  if (/^\d{11}$/.test(documentNumber)) return '6';
+  if (/^\d{8}$/.test(documentNumber)) return '1';
+  if (/^[A-Za-z0-9]{9,12}$/.test(documentNumber)) return '4';
+  return '-';
+}
+
 @Injectable()
-export class NubefactService {
+export class NubefactService implements OnModuleInit {
   private readonly logger = new Logger(NubefactService.name);
+
+  onModuleInit() {
+    const isDemo =
+      process.env['IS_DEMO_MODE'] === 'true' ||
+      process.env['DEMO_MODE'] === 'true';
+    if (process.env['NODE_ENV'] === 'production' && !isDemo) {
+      const { apiUrl, apiToken } = this.credentials();
+      if (!apiUrl || !apiToken) {
+        throw new Error(
+          'NUBEFACT_API_URL y NUBEFACT_API_TOKEN son obligatorios en producción.',
+        );
+      }
+    }
+  }
+
+  private credentials() {
+    return {
+      apiUrl: process.env['NUBEFACT_API_URL']?.trim(),
+      apiToken: process.env['NUBEFACT_API_TOKEN']?.trim(),
+    };
+  }
 
   async emitComprobante(
     payload: NubefactEmitPayload,
+    options: { consultIfExists?: boolean } = {},
   ): Promise<NubefactEmitResponse> {
-    const apiUrl = process.env['NUBEFACT_API_URL']?.trim();
-    const apiToken = process.env['NUBEFACT_API_TOKEN']?.trim();
-
+    const { apiUrl, apiToken } = this.credentials();
     const fullCode = `${payload.series}-${String(payload.correlative).padStart(7, '0')}`;
 
-    // 1. MODO DEMO / MOCK (Cuando aún no se cargan credenciales en .env)
+    // Sin credenciales (desarrollo o demo): simulación
     if (!apiUrl || !apiToken) {
       this.logger.warn(
-        `[NUBEFACT MOCK] Credenciales no configuradas. Simulando emisión exitosa en SUNAT DEMO para ${fullCode} (Total: S/ ${payload.totalAmount.toFixed(2)})`,
+        `[NUBEFACT MOCK] Credenciales no configuradas. Emisión simulada de ${fullCode}.`,
       );
-
-      const mockHash = `NBF-DEMO-${Buffer.from(fullCode).toString('base64').slice(0, 12)}-${Date.now().toString().slice(-4)}`;
       return {
-        accepted: true,
+        status: 'ACCEPTED',
         externalId: `DEMO-${fullCode}`,
-        cdrHash: mockHash,
-        qrCodeUrl: `https://demo.nubefact.com/qr/${fullCode}?hash=${mockHash}`,
-        pdfUrl: `https://demo.nubefact.com/pdf/${fullCode}.pdf`,
+        cdrHash: `NBF-DEMO-${fullCode}`,
+        qrCodeUrl: '',
       };
     }
 
-    // 2. CONEXIÓN REAL CON API REST DE NUBEFACT (JSON v1)
-    try {
-      const tipoComprobante = payload.invoiceType === 'FACTURA' ? 1 : 2;
-      const docNum = payload.customer.documentNumber?.trim() || '-';
-      const tipoDocCliente =
-        docNum.length === 11
-          ? 6
-          : docNum.length === 8 && docNum !== '00000000'
-            ? 1
-            : '-';
+    const tipo = payload.invoiceType === 'FACTURA' ? 1 : 2;
+    const documentNumber = payload.customer.documentNumber?.trim() || '';
+    const docType = documentType(documentNumber);
 
-      const nubefactBody = {
-        operacion: 'generar_comprobante',
-        tipo_de_comprobante: tipoComprobante,
-        serie: payload.series,
-        numero: payload.correlative,
-        sunat_transaction: 1,
-        cliente_tipo_de_documento: tipoDocCliente,
-        cliente_numero_de_documento: tipoDocCliente === '-' ? '-' : docNum,
-        cliente_denominacion: payload.customer.name,
-        cliente_direccion: payload.customer.address || '',
-        cliente_email: payload.customer.email || '',
-        fecha_de_emision: new Date()
-          .toLocaleDateString('es-PE', {
-            day: '2-digit',
-            month: '2-digit',
-            year: 'numeric',
-          })
-          .replace(/\//g, '-'),
-        moneda: 1, // 1 = Soles (PEN)
-        porcentaje_de_igv: 18.0,
-        total_gravada: payload.subtotal,
-        total_igv: payload.igvAmount,
-        total: payload.totalAmount,
-        enviar_automaticamente_a_la_sunat: true,
-        enviar_automaticamente_al_cliente: Boolean(payload.customer.email),
-        items: payload.items.map((item) => {
-          const valorUnitarioSinIgv = Number(
-            (item.unitPriceWithIgv / 1.18).toFixed(4),
-          );
-          const subtotalSinIgv = Number(
-            (item.subtotalWithIgv / 1.18).toFixed(2),
-          );
-          const igvItem = Number(
-            (item.subtotalWithIgv - subtotalSinIgv).toFixed(2),
-          );
-
-          return {
-            unidad_de_medida: 'NIU',
-            codigo: item.code,
-            descripcion: item.description,
-            cantidad: item.quantity,
-            valor_unitario: valorUnitarioSinIgv,
-            precio_unitario: item.unitPriceWithIgv,
-            subtotal: subtotalSinIgv,
-            tipo_de_igv: 1, // Gravado - Operación Onerosa
-            igv: igvItem,
-            total: item.subtotalWithIgv,
-          };
-        }),
+    const items = payload.items.map((item) => {
+      const subtotal = round2(item.subtotalWithIgv / 1.18);
+      return {
+        unidad_de_medida: 'NIU',
+        codigo: item.code,
+        descripcion: item.description,
+        cantidad: item.quantity,
+        valor_unitario: Number((item.unitPriceWithIgv / 1.18).toFixed(10)),
+        precio_unitario: item.unitPriceWithIgv,
+        subtotal,
+        tipo_de_igv: 1, // Gravado - Operación Onerosa
+        igv: round2(item.subtotalWithIgv - subtotal),
+        total: item.subtotalWithIgv,
       };
+    });
 
-      const response = await fetch(apiUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Token token="${apiToken}"`,
-        },
-        body: JSON.stringify(nubefactBody),
-      });
+    const body = {
+      operacion: 'generar_comprobante',
+      tipo_de_comprobante: tipo,
+      serie: payload.series,
+      numero: payload.correlative,
+      sunat_transaction: 1,
+      cliente_tipo_de_documento: docType,
+      cliente_numero_de_documento: docType === '-' ? '-' : documentNumber,
+      cliente_denominacion: payload.customer.name,
+      cliente_direccion: payload.customer.address || '',
+      cliente_email: payload.customer.email || '',
+      fecha_de_emision: limaDate(payload.issuedAt ?? new Date()),
+      moneda: 1, // Soles
+      porcentaje_de_igv: 18.0,
+      total_gravada: payload.subtotal,
+      total_igv: payload.igvAmount,
+      total: payload.totalAmount,
+      enviar_automaticamente_a_la_sunat: true,
+      enviar_automaticamente_al_cliente: Boolean(payload.customer.email),
+      items,
+    };
 
-      const result = await response.json();
+    try {
+      let { ok, result } = await this.post(apiUrl, apiToken, body);
 
-      if (!response.ok || result.errors) {
-        const errorMsg =
-          result.errors || `HTTP ${response.status} al conectar con NubeFact`;
-        this.logger.error(`[NUBEFACT ERROR] ${fullCode}: ${errorMsg}`);
-        return {
-          accepted: false,
-          externalId: fullCode,
-          cdrHash: '',
-          qrCodeUrl: '',
-          errorMessage: String(errorMsg),
-        };
+      if (result?.codigo === ALREADY_EXISTS) {
+        if (!options.consultIfExists) {
+          return this.rejected(
+            fullCode,
+            `NUMERO_OCUPADO: ${fullCode} ya existe en NubeFact. Revise el correlativo de la serie.`,
+          );
+        }
+        // Reintento: el envío anterior sí llegó. Recuperar su estado
+        ({ ok, result } = await this.post(apiUrl, apiToken, {
+          operacion: 'consultar_comprobante',
+          tipo_de_comprobante: tipo,
+          serie: payload.series,
+          numero: payload.correlative,
+        }));
       }
 
+      if (!ok || result?.errors) {
+        return this.rejected(
+          fullCode,
+          String(result?.errors ?? 'NubeFact rechazó la solicitud'),
+        );
+      }
+
+      const accepted = result.aceptada_por_sunat === true;
+      const sunatCode = result.sunat_responsecode;
+      const sunatError = Boolean(sunatCode) && String(sunatCode) !== '0';
+
       return {
-        accepted: Boolean(result.aceptada_por_sunat ?? true),
-        externalId: result.codigo_unico || fullCode,
-        cdrHash: result.codigo_hash || `HASH-${Date.now()}`,
+        // Sin aceptación ni error de SUNAT: aún está en trámite
+        status: accepted
+          ? 'ACCEPTED'
+          : sunatError
+            ? 'REJECTED'
+            : 'PENDING_TRANSMISSION',
+        externalId: fullCode,
+        cdrHash: result.codigo_hash || '',
         qrCodeUrl: result.cadena_para_codigo_qr || '',
-        pdfUrl: result.enlace_del_pdf || '',
+        pdfUrl:
+          result.enlace_del_pdf ||
+          (result.enlace ? `${result.enlace}.pdf` : ''),
+        errorMessage: sunatError
+          ? String(result.sunat_description ?? `Error SUNAT ${sunatCode}`)
+          : undefined,
       };
-    } catch (error: any) {
-      this.logger.error(`[NUBEFACT EXCEPTION] ${fullCode}: ${error.message}`);
+    } catch (error: unknown) {
+      // Sin respuesta: no se sabe si llegó. Queda pendiente para reintentar
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`[NUBEFACT SIN RESPUESTA] ${fullCode}: ${message}`);
       return {
-        accepted: false,
+        status: 'PENDING_TRANSMISSION',
         externalId: fullCode,
         cdrHash: '',
         qrCodeUrl: '',
-        errorMessage: error.message || 'Error de red comunicando con NubeFact',
+        errorMessage: `Sin respuesta de NubeFact: ${message}`,
       };
     }
+  }
+
+  private async post(apiUrl: string, apiToken: string, body: object) {
+    const response = await fetch(apiUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Token token="${apiToken}"`,
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    const result: any = await response.json();
+    return { ok: response.ok, result };
+  }
+
+  private rejected(fullCode: string, errorMessage: string) {
+    this.logger.error(`[NUBEFACT ERROR] ${fullCode}: ${errorMessage}`);
+    return {
+      status: 'REJECTED' as const,
+      externalId: fullCode,
+      cdrHash: '',
+      qrCodeUrl: '',
+      errorMessage,
+    };
   }
 }

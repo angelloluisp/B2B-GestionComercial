@@ -9,6 +9,7 @@ import {
     ParseUUIDPipe,
     HttpCode,
     HttpStatus,
+    Req,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../../../auth/infrastructure/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../../auth/infrastructure/guards/roles.guard.js';
@@ -49,8 +50,11 @@ export class UserController {
     }
 
     @Patch(':id/toggle-status')
-    async toggleStatus(@Param('id', new ParseUUIDPipe()) id: string) {
-        return this.usersService.toggleStatus(id);
+    async toggleStatus(
+        @Param('id', new ParseUUIDPipe()) id: string,
+        @Req() req: { user: { id?: string; userId?: string; sub?: string } },
+    ) {
+        return this.usersService.toggleStatus(id, req.user.id ?? req.user.userId ?? req.user.sub);
     }
 
     @Post(':id/send-reset-password')

@@ -1,5 +1,6 @@
 // backend/src/modules/customers/application/dtos/update-customer.dto.ts
-import { IsEnum, IsOptional, IsString, MaxLength, ValidateIf, Matches } from 'class-validator';
+import { IsEnum, IsOptional, IsString, MaxLength, ValidateIf, Validate, IsEmail } from 'class-validator';
+import { DocumentNumberConstraint } from './document-number.validator.js';
 import { CustomerType } from '@prisma/client';
 
 export class UpdateCustomerDto {
@@ -10,14 +11,7 @@ export class UpdateCustomerDto {
   @IsString()
   @IsOptional()
   @MaxLength(20)
-  @ValidateIf((o: UpdateCustomerDto) => o.type === CustomerType.NATURAL)
-  @Matches(/^[0-9]{8}$/, {
-    message: 'El documento para persona NATURAL debe ser un DNI de 8 dígitos numéricos',
-  })
-  @ValidateIf((o: UpdateCustomerDto) => o.type === CustomerType.BUSINESS)
-  @Matches(/^(10|20)[0-9]{9}$/, {
-    message: 'El documento para persona BUSINESS debe ser un RUC válido de 11 dígitos que inicie con 10 o 20',
-  })
+  @Validate(DocumentNumberConstraint)
   documentNumber?: string;
 
   @IsString()
@@ -28,6 +22,8 @@ export class UpdateCustomerDto {
   @IsString()
   @IsOptional()
   @MaxLength(255)
+  @ValidateIf((o: { email?: string }) => Boolean(o.email))
+  @IsEmail({}, { message: 'El correo no es válido' })
   email?: string;
 
   @IsString()

@@ -1,3 +1,5 @@
+import { Subject, of, catchError, debounceTime, switchMap } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Component, output, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -102,22 +104,30 @@ export class CheckoutCustomerPickerModalComponent {
   isCreatingCustomer = signal<boolean>(false);
   createError = signal<string | null>(null);
 
+  private readonly term$ = new Subject<string>();
+
+  constructor() {
+    this.term$
+      .pipe(
+        debounceTime(300),
+        switchMap((q) =>
+          q.length < 2
+            ? of<Customer[]>([])
+            : this.customersApi.search(q, 6).pipe(catchError(() => of<Customer[]>([]))),
+        ),
+        takeUntilDestroyed(),
+      )
+      .subscribe((res) => {
+        this.results.set(res.filter((c) => c.documentNumber !== '00000000'));
+        this.isSearching.set(false);
+      });
+  }
+
   onSearchChange(term: string): void {
     const q = term ? term.trim() : '';
-    if (q.length < 2) {
-      this.results.set([]);
-      return;
-    }
-
-    this.isSearching.set(true);
-    this.customersApi.search(q, 6).subscribe({
-      next: (res) => {
-        const filtered = res.filter(c => c.documentNumber !== '00000000');
-        this.results.set(filtered);
-        this.isSearching.set(false);
-      },
-      error: () => this.isSearching.set(false)
-    });
+    if (q.length < 2) this.results.set([]);
+    this.isSearching.set(q.length >= 2);
+    this.term$.next(q);
   }
 
   selectAndEmit(customer: Customer): void {

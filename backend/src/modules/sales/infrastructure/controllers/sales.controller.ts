@@ -71,7 +71,7 @@ export class SalesController {
   }
 
   @Post('vouchers/:code/redeem')
-  @Roles(Role.ADMIN, Role.MANAGER, Role.SELLER)
+  @Roles(Role.ADMIN, Role.MANAGER)
   redeemVoucher(@Param('code') code: string, @Body('saleId') saleId?: string) {
     return this.saleReturnsService.redeemVoucher(code, saleId);
   }
@@ -94,6 +94,12 @@ export class SalesController {
   @Roles(Role.ADMIN, Role.MANAGER, Role.SELLER, Role.WAREHOUSE)
   findOne(@Param('id', ParseUUIDPipe) id: string) {
     return this.salesService.getSaleById(id);
+  }
+
+  @Post(':id/invoice/retry')
+  @Roles(Role.ADMIN, Role.MANAGER, Role.SELLER)
+  retryInvoice(@Param('id', ParseUUIDPipe) id: string) {
+    return this.salesService.retryInvoice(id);
   }
 
   @Post(':id/cancel')

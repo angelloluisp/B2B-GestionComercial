@@ -102,6 +102,22 @@ import type { Sale } from '../../../core/models/sale.model';
                   <div class="p-2.5 bg-slate-50 rounded-xl border border-slate-200 font-mono text-[10px] text-slate-600 break-all select-all">
                     {{ s.invoice?.cdrHash || 'HASH-PENDIENTE-SINCRONIZACION' }}
                   </div>
+                  <div class="flex items-center justify-between gap-2 text-[11px]">
+                    <span class="font-bold" [class.text-rose-700]="s.invoice?.status === 'REJECTED'">
+                      SUNAT: {{ sunatLabel() }}
+                    </span>
+                    @if (s.invoice?.pdfUrl) {
+                      <a [href]="s.invoice?.pdfUrl" target="_blank" rel="noopener noreferrer" class="text-emerald-800 font-bold underline">Ver PDF</a>
+                    }
+                  </div>
+                  @if (s.invoice?.errorMessage) {
+                    <p class="text-[11px] text-rose-700">{{ s.invoice?.errorMessage }}</p>
+                  }
+                  @if (s.invoice?.status === 'PENDING_TRANSMISSION' || s.invoice?.status === 'REJECTED') {
+                    <button type="button" (click)="retryInvoice.emit(s)" class="w-full py-2 border border-emerald-700 text-emerald-800 rounded-lg font-bold text-xs cursor-pointer">
+                      Reintentar envío a SUNAT
+                    </button>
+                  }
                 }
               </div>
 
@@ -157,6 +173,16 @@ import type { Sale } from '../../../core/models/sale.model';
 export class SalesAuditDrawerComponent {
   sale = input<Sale | null>(null);
   close = output<void>();
+  retryInvoice = output<Sale>();
+
+  sunatLabel = computed(() => {
+    switch (this.sale()?.invoice?.status) {
+      case 'ACCEPTED': return 'Aceptado';
+      case 'REJECTED': return 'Rechazado';
+      case 'ANULLED': return 'Anulado en el sistema';
+      default: return 'Pendiente';
+    }
+  });
 
   isInternalSale = computed(() => {
     const s = this.sale();

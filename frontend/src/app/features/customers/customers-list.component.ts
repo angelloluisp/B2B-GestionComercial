@@ -1,3 +1,5 @@
+import { Subject, of, timer, catchError, debounce, switchMap } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Component, OnInit, inject, signal, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { CustomersApiService } from '../../core/api/customers-api.service';
@@ -108,22 +110,34 @@ export class CustomersListComponent implements OnInit {
     this.loadCustomers();
   }
 
-  loadCustomers(): void {
-    this.isLoading.set(true);
-    const query = this.searchQuery().trim();
-    // Si query está vacío, pasamos string vacío para que el backend liste por defecto
-    this.customersApi.search(query, 50).subscribe({
-      next: (res) => {
-        this.customers.set(res || []);
+  private readonly search$ = new Subject<number>();
+
+  constructor() {
+    this.search$
+      .pipe(
+        debounce((delay) => timer(delay)),
+        // Con query vacío el backend lista por defecto
+        switchMap(() =>
+          this.customersApi
+            .search(this.searchQuery().trim(), 50)
+            .pipe(catchError(() => of(null))),
+        ),
+        takeUntilDestroyed(),
+      )
+      .subscribe((res) => {
+        if (res) this.customers.set(res);
         this.isLoading.set(false);
-      },
-      error: () => this.isLoading.set(false)
-    });
+      });
+  }
+
+  loadCustomers(delayMs = 0): void {
+    this.isLoading.set(true);
+    this.search$.next(delayMs);
   }
 
   onSearchChange(val: string): void {
     this.searchQuery.set(val);
-    this.loadCustomers();
+    this.loadCustomers(300);
   }
 
   openModal(customer?: Customer): void {

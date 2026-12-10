@@ -1,3 +1,5 @@
+import { Subject, of, timer, catchError, debounce, switchMap } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   Component,
   OnInit,
@@ -287,20 +289,31 @@ export class ProspectsListComponent implements OnInit {
     this.loadProspects();
   }
 
-  loadProspects(): void {
-    this.isLoading.set(true);
-    this.prospectsApi.getAll(this.searchQuery()).subscribe({
-      next: (res) => {
-        this.prospects.set(res ?? []);
+  private readonly search$ = new Subject<number>();
+
+  constructor() {
+    this.search$
+      .pipe(
+        debounce((delay) => timer(delay)),
+        switchMap(() =>
+          this.prospectsApi.getAll(this.searchQuery()).pipe(catchError(() => of(null))),
+        ),
+        takeUntilDestroyed(),
+      )
+      .subscribe((res) => {
+        if (res) this.prospects.set(res);
         this.isLoading.set(false);
-      },
-      error: () => this.isLoading.set(false),
-    });
+      });
+  }
+
+  loadProspects(delayMs = 0): void {
+    this.isLoading.set(true);
+    this.search$.next(delayMs);
   }
 
   onSearch(val: string): void {
     this.searchQuery.set(val);
-    this.loadProspects();
+    this.loadProspects(300);
   }
 
   openModal(prospect?: WorkshopProspect): void {

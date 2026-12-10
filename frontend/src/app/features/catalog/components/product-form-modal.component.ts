@@ -488,7 +488,8 @@ export class ProductFormModalComponent {
 
   initialSupplierId = '';
   initialStock = 10;
-  initialCostPrice = 0;
+  // signal: el margen se recalcula al escribir el costo
+  initialCostPrice = signal(0);
   initialSku = '';
 
   private lastLoadedKey: string | null = '__init__';
@@ -508,7 +509,8 @@ export class ProductFormModalComponent {
   };
 
   referenceCost = computed(() => {
-    if (!this.isEditing() && this.initialCostPrice > 0) return this.initialCostPrice;
+    const initial = Number(this.initialCostPrice());
+    if (!this.isEditing() && initial > 0) return initial;
     const prod = this.product();
     if (prod?.stocks && prod.stocks.length > 0) return Number(prod.stocks[0].costPrice || 0);
     return 0;
@@ -568,7 +570,7 @@ export class ProductFormModalComponent {
         };
         this.initialSupplierId = '';
         this.initialStock = 10;
-        this.initialCostPrice = 0;
+        this.initialCostPrice.set(0);
         this.initialSku = '';
       }
     });
@@ -625,7 +627,7 @@ export class ProductFormModalComponent {
     if (!this.isEditing() && this.initialSupplierId) {
       this.form.initialSupplierId = this.initialSupplierId;
       this.form.initialStock = Number(this.initialStock) || 0;
-      this.form.initialCostPrice = Number(this.initialCostPrice) || 0;
+      this.form.initialCostPrice = Number(this.initialCostPrice()) || 0;
       this.form.initialSku = this.initialSku.trim() || undefined;
     }
     this.save.emit({ ...this.form, imageUrl: this.form.imageUrl?.trim() || undefined });

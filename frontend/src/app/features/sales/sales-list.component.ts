@@ -320,6 +320,7 @@ type SalesTab = 'SALES' | 'RETURNS' | 'VOUCHERS';
       <app-sales-audit-drawer
         [sale]="selectedSaleForAudit()"
         (close)="selectedSaleForAudit.set(null)"
+        (retryInvoice)="retryInvoice($event)"
       />
 
       <!-- MODAL DE DEVOLUCIÓN / GARANTÍA -->
@@ -456,17 +457,41 @@ export class SalesListComponent implements OnInit {
   loadAllData(): void {
     this.salesApi.getAll().subscribe({
       next: (data) => this.sales.set(data ?? []),
-      error: () => this.sales.set([]),
+      // el interceptor avisa; no se borra lo ya cargado
+      error: () => undefined,
     });
 
     this.salesApi.getReturnsHistory().subscribe({
       next: (data) => this.returnsHistory.set(data ?? []),
-      error: () => this.returnsHistory.set([]),
+      // el interceptor avisa; no se borra lo ya cargado
+      error: () => undefined,
     });
 
     this.salesApi.getActiveVouchers().subscribe({
       next: (data) => this.activeVouchers.set(data ?? []),
-      error: () => this.activeVouchers.set([]),
+      // el interceptor avisa; no se borra lo ya cargado
+      error: () => undefined,
+    });
+  }
+
+  retryInvoice(sale: Sale): void {
+    this.salesApi.retryInvoice(sale.id).subscribe({
+      next: (updated) => {
+        const status = updated.invoice?.status;
+        this.toast.show(
+          status === 'ACCEPTED'
+            ? 'Comprobante aceptado por SUNAT.'
+            : status === 'REJECTED'
+              ? `Rechazado: ${updated.invoice?.errorMessage ?? 'sin detalle'}`
+              : 'El comprobante sigue pendiente de SUNAT.',
+          status === 'ACCEPTED' ? 'success' : status === 'REJECTED' ? 'error' : 'info',
+          8000,
+        );
+        this.selectedSaleForAudit.set(updated);
+        this.loadAllData();
+      },
+      error: (err) =>
+        this.toast.show(err.error?.message || 'No se pudo reenviar el comprobante.', 'error'),
     });
   }
 

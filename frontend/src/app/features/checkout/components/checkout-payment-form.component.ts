@@ -281,6 +281,8 @@ export class CheckoutPaymentFormComponent {
   taxableTotal = input<number>(0);
   nonTaxableTotal = input<number>(0);
   customerDocument = input<string>('');
+  customerId = input<string>('');
+  customerAddress = input<string | undefined>(undefined);
   sunatEnabled = input<boolean>(false);
   hasStockError = input<boolean>(false);
   isSubmitting = input<boolean>(false);
@@ -379,6 +381,10 @@ export class CheckoutPaymentFormComponent {
       return 'Para emitir Factura es obligatorio asignar un cliente con RUC (11 dígitos).';
     }
 
+    if (type === 'FACTURA' && !this.customerAddress()?.trim()) {
+      return 'Para emitir Factura el cliente debe tener dirección registrada.';
+    }
+
     if (
       type === 'BOLETA' &&
       this.sunatEnabled() &&
@@ -407,6 +413,13 @@ export class CheckoutPaymentFormComponent {
           this.voucherError.set(`El vale "${code}" no existe, ya fue canjeado o está vencido.`);
           return;
         }
+        if (
+          found.customerId !== this.customerId() &&
+          found.customer?.documentNumber !== '00000000'
+        ) {
+          this.voucherError.set(`El vale "${code}" pertenece a otro cliente.`);
+          return;
+        }
         if (Number(found.amount) > this.totalAmount() + 0.01) {
           this.voucherError.set(
             `El saldo del vale (S/ ${Number(found.amount).toFixed(2)}) excede el total actual (S/ ${this.totalAmount().toFixed(2)}).`,
@@ -429,7 +442,9 @@ export class CheckoutPaymentFormComponent {
   }
 
   onProcessSale(): void {
-    if (this.blockingErrorMessage()) return;
+    // F8 respeta las mismas condiciones que el botón
+    if (this.isSubmitting() || this.blockingErrorMessage()) return;
+    if (this.selectedMethod() === 'CASH' && this.changeAmount() < 0) return;
 
     this.submitPayment.emit({
       type: this.selectedType(),

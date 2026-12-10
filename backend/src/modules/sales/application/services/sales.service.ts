@@ -7,7 +7,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { SALES_REPOSITORY } from '../../domain/repositories/sales.repository.interface.js';
-import type { ISalesRepository } from '../../domain/repositories/sales.repository.interface.js';
+import type {
+  ISalesRepository,
+  CreateSaleData,
+} from '../../domain/repositories/sales.repository.interface.js';
 import type { CreateSaleDto } from '../dtos/create-sale.dto.js';
 import { PrismaService } from '../../../../core/prisma/prisma.service.js';
 import { NubefactService } from '../../infrastructure/services/nubefact.service.js';
@@ -86,6 +89,41 @@ export class SalesService {
         );
       }
 
+      // El precio mayorista aprobado vale solo para ese cliente y esas cantidades
+      const approved = new Map<string, number>();
+      for (const d of proforma.details ?? []) {
+        if (d.priceTier === 3) {
+          approved.set(
+            d.productId,
+            (approved.get(d.productId) ?? 0) + d.quantity,
+          );
+        }
+      }
+      const requested = new Map<string, number>();
+      for (const i of dto.items) {
+        if (i.priceTier === 3 && !approved.has(i.productId)) {
+          throw new BadRequestException(
+            'El Precio 3 no está aprobado en la proforma para uno de los productos.',
+          );
+        }
+        requested.set(
+          i.productId,
+          (requested.get(i.productId) ?? 0) + i.quantity,
+        );
+      }
+      if (approved.size > 0 && proforma.customerId !== dto.customerId) {
+        throw new BadRequestException(
+          'La proforma con Precio 3 pertenece a otro cliente.',
+        );
+      }
+      for (const [productId, quantity] of approved) {
+        if ((requested.get(productId) ?? 0) > quantity) {
+          throw new BadRequestException(
+            'La cantidad supera la aprobada con Precio 3 en la proforma.',
+          );
+        }
+      }
+
       proformaCodeRef = proforma.code;
       for (const detail of proforma.details) {
         proformaDetailPriceMap.set(detail.productId, Number(detail.unitPrice));
@@ -115,12 +153,17 @@ export class SalesService {
     });
 
     // Validar Vale de Saldo a Favor (si se aplicó en caja)
-    let appliedVoucher: { id: string; code: string; amount: number } | null =
-      null;
+    let appliedVoucher: {
+      id: string;
+      code: string;
+      amount: number;
+      customerId: string;
+    } | null = null;
     if (dto.voucherCode?.trim()) {
       const normalizedCode = dto.voucherCode.trim().toUpperCase();
       const voucher = await this.prisma.creditVoucher.findUnique({
         where: { code: normalizedCode },
+        include: { customer: { select: { documentNumber: true } } },
       });
 
       if (!voucher) {
@@ -141,6 +184,16 @@ export class SalesService {
         );
       }
 
+      // Los vales de "CLIENTES VARIOS" (00000000) son al portador
+      if (
+        voucher.customerId !== dto.customerId &&
+        voucher.customer?.documentNumber !== '00000000'
+      ) {
+        throw new BadRequestException(
+          `El vale ${normalizedCode} pertenece a otro cliente.`,
+        );
+      }
+
       const voucherAmount = Number(voucher.amount);
       if (voucherAmount > grandTotal + 0.01) {
         throw new BadRequestException(
@@ -152,6 +205,7 @@ export class SalesService {
         id: voucher.id,
         code: voucher.code,
         amount: voucherAmount,
+        customerId: voucher.customerId,
       };
     }
 
@@ -206,6 +260,11 @@ export class SalesService {
           'Para emitir Factura electrónica (F001) es obligatorio asignar un cliente con RUC válido de 11 dígitos.',
         );
       }
+      if (!customer.address?.trim()) {
+        throw new BadRequestException(
+          'Para emitir Factura el cliente debe tener dirección registrada.',
+        );
+      }
     }
 
     if (dto.invoiceType === 'BOLETA' && fiscalTotal >= 700) {
@@ -216,30 +275,34 @@ export class SalesService {
       }
     }
 
+    const userNotes = dto.notes?.replace(/\[\s*ANULADA\s*\]/gi, '').trim();
     const voucherNote = appliedVoucher
       ? `[VALE CANJEADO: ${appliedVoucher.code} por S/ ${appliedVoucher.amount.toFixed(2)}]`
       : null;
     const combinedNotes =
-      [dto.notes, voucherNote].filter(Boolean).join(' | ') || undefined;
+      [userNotes, voucherNote].filter(Boolean).join(' | ') || undefined;
+
+    const voucherClaim = appliedVoucher
+      ? { id: appliedVoucher.id, customerId: appliedVoucher.customerId }
+      : undefined;
 
     if (!requiresSplit) {
-      const createdSale = await this.processSingleSale({
-        items: processedItems,
-        payments: dto.payments,
-        invoiceType: dto.invoiceType,
-        customer,
-        sellerId,
-        proformaId: dto.proformaId,
-        notes: combinedNotes,
-      });
+      const [createdSale] = await this.salesRepo.createSales(
+        [
+          this.buildSale({
+            items: processedItems,
+            payments: dto.payments,
+            invoiceType: dto.invoiceType,
+            customerId: customer.id,
+            sellerId,
+            proformaId: dto.proformaId,
+            notes: combinedNotes,
+          }),
+        ],
+        voucherClaim,
+      );
 
-      await this.finalizeSaleSideEffects({
-        saleId: createdSale.id,
-        voucherId: appliedVoucher?.id,
-        proformaId: dto.proformaId,
-      });
-
-      return createdSale;
+      return this.emitInvoice(createdSale);
     }
 
     const internalTotal = Number((grandTotal - fiscalTotal).toFixed(2));
@@ -249,172 +312,138 @@ export class SalesService {
       internalTotal,
     );
 
-    const fiscalSale = await this.processSingleSale({
-      items: taxableItems,
-      payments: fiscalPayments,
-      invoiceType: dto.invoiceType,
-      customer,
-      sellerId,
-      proformaId: dto.proformaId,
-      notes: [
-        combinedNotes,
-        `[DESGLOSE FISCAL 🟢] Parte facturable de orden mixta (Total operación: S/ ${grandTotal.toFixed(2)})`,
-      ]
-        .filter(Boolean)
-        .join(' | '),
-    });
-
-    await this.finalizeSaleSideEffects({
-      saleId: fiscalSale.id,
-      voucherId: appliedVoucher?.id,
-      proformaId: dto.proformaId,
-    });
-
-    const internalSale = await this.processSingleSale({
-      items: nonTaxableItems,
-      payments: internalPayments,
-      invoiceType: 'NOTA_VENTA',
-      customer,
-      sellerId,
-      proformaId: null,
-      notes: [
-        dto.notes,
-        `[DESGLOSE INTERNO 🔴] Repuestos sin factura vinculados a ${fiscalSale.code}${proformaCodeRef ? ` (Proforma ${proformaCodeRef})` : ''}`,
-      ]
-        .filter(Boolean)
-        .join(' | '),
-    });
+    // Las dos partes se guardan juntas: o quedan ambas o ninguna
+    const [fiscalSale, internalSale] = await this.salesRepo.createSales(
+      [
+        this.buildSale({
+          items: taxableItems,
+          payments: fiscalPayments,
+          invoiceType: dto.invoiceType,
+          customerId: customer.id,
+          sellerId,
+          proformaId: dto.proformaId,
+          notes: [
+            combinedNotes,
+            `[DESGLOSE FISCAL 🟢] Parte facturable de orden mixta (Total operación: S/ ${grandTotal.toFixed(2)})`,
+          ]
+            .filter(Boolean)
+            .join(' | '),
+        }),
+        {
+          ...this.buildSale({
+            items: nonTaxableItems,
+            payments: internalPayments,
+            invoiceType: 'NOTA_VENTA',
+            customerId: customer.id,
+            sellerId,
+            proformaId: null,
+            notes: userNotes || undefined,
+          }),
+          linkNote: (fiscalCode: string) =>
+            `[DESGLOSE INTERNO 🔴] Repuestos sin factura vinculados a ${fiscalCode}${proformaCodeRef ? ` (Proforma ${proformaCodeRef})` : ''}`,
+        },
+      ],
+      voucherClaim,
+    );
 
     return {
-      ...fiscalSale,
+      ...(await this.emitInvoice(fiscalSale)),
       wasSplit: true,
       splitInternalSale: internalSale,
     };
   }
 
-  private async finalizeSaleSideEffects(params: {
-    saleId: string;
-    voucherId?: string;
-    proformaId?: string | null;
-  }) {
-    const ops: Promise<unknown>[] = [];
-
-    if (params.voucherId) {
-      ops.push(
-        this.prisma.creditVoucher.update({
-          where: { id: params.voucherId },
-          data: {
-            status: 'REDEEMED',
-            redeemedAt: new Date(),
-            redeemedSaleId: params.saleId,
-          },
-        }),
+  /** Reintenta el envío de un comprobante pendiente o rechazado */
+  async retryInvoice(saleId: string) {
+    const sale = await this.salesRepo.findSaleById(saleId);
+    const status = sale.invoice?.status;
+    if (status !== 'PENDING_TRANSMISSION' && status !== 'REJECTED') {
+      throw new BadRequestException(
+        'Esta venta no tiene un comprobante pendiente de envío.',
       );
     }
-
-    if (params.proformaId) {
-      ops.push(
-        this.prisma.proforma.update({
-          where: { id: params.proformaId },
-          data: { status: ProformaStatus.CONVERTED },
-        }),
-      );
-    }
-
-    if (ops.length > 0) {
-      await Promise.all(ops);
-    }
+    return this.emitInvoice(sale, true);
   }
 
-  private async processSingleSale(params: {
-    items: {
-      productId: string;
-      supplierId: string;
-      quantity: number;
-      unitPrice: number;
-      priceTier: number;
-      costPrice: number;
-      subtotal: number;
-      internalCode: string;
-      productName: string;
-    }[];
+  /**
+   * Envía a NubeFact una venta YA guardada. Un fallo nunca deshace la venta:
+   * el comprobante queda pendiente o rechazado y se puede reintentar.
+   */
+  private async emitInvoice(sale: any, isRetry = false) {
+    const invoice = sale?.invoice;
+    if (!invoice || invoice.type === 'NOTA_VENTA') return sale;
+
+    const total = Number(sale.totalAmount);
+    const payload = {
+      invoiceType: invoice.type as 'BOLETA' | 'FACTURA',
+      series: invoice.series,
+      correlative: invoice.correlative,
+      issuedAt: new Date(invoice.issuedAt),
+      customer: {
+        documentNumber: sale.customer.documentNumber,
+        name: sale.customer.name,
+        address: sale.customer.address,
+        email: sale.customer.email,
+      },
+      subtotal: Number(sale.subtotal),
+      igvAmount: Number(sale.igvAmount),
+      totalAmount: total,
+      items: sale.details.map((d: any) => ({
+        code: d.product.internalCode,
+        description: d.product.name,
+        quantity: d.quantity,
+        unitPriceWithIgv: Number(d.unitPrice),
+        subtotalWithIgv: Number(d.subtotal),
+      })),
+    };
+
+    // Un número ocupado por otro documento no debe adoptarse al reintentar
+    const numberTaken = invoice.errorMessage?.startsWith('NUMERO_OCUPADO');
+    const response = await this.nubefactService.emitComprobante(payload, {
+      consultIfExists: isRetry && !numberTaken,
+    });
+
+    return this.salesRepo.updateInvoice(sale.id, {
+      status: response.status,
+      externalId: response.externalId,
+      qrCodeUrl: response.qrCodeUrl || null,
+      pdfUrl: response.pdfUrl || null,
+      cdrHash: response.cdrHash || null,
+      errorMessage: response.errorMessage || null,
+    });
+  }
+
+  private buildSale(params: {
+    items: CreateSaleData['items'];
     payments: CreateSaleDto['payments'];
     invoiceType: 'BOLETA' | 'FACTURA' | 'NOTA_VENTA';
-    customer: {
-      id: string;
-      documentNumber: string;
-      name: string;
-      address?: string | null;
-      email?: string | null;
-    };
+    customerId: string;
     sellerId: string;
     proformaId?: string | null;
     notes?: string;
-  }) {
+  }): CreateSaleData {
     const total = Number(
       params.items.reduce((acc, i) => acc + i.subtotal, 0).toFixed(2),
     );
-    const subtotal = Number((total / 1.18).toFixed(2));
-    const igvAmount = Number((total - subtotal).toFixed(2));
-
-    const totalCount = await this.salesRepo.countTotalSales();
-    const code = `VNT-${new Date().getFullYear()}-${String(totalCount + 1).padStart(5, '0')}`;
-
-    const isFiscal =
-      params.invoiceType === 'BOLETA' || params.invoiceType === 'FACTURA';
+    // Base imponible sumada línea por línea, igual que la envía NubeFact
+    const subtotal = Number(
+      params.items
+        .reduce((acc, i) => acc + Number((i.subtotal / 1.18).toFixed(2)), 0)
+        .toFixed(2),
+    );
     const series =
       params.invoiceType === 'FACTURA'
-        ? 'F001'
+        ? process.env['NUBEFACT_SERIE_FACTURA']?.trim() || 'F001'
         : params.invoiceType === 'BOLETA'
-          ? 'B001'
+          ? process.env['NUBEFACT_SERIE_BOLETA']?.trim() || 'B001'
           : 'NV01';
-    const seriesCount = await this.salesRepo.countSalesBySeries(series);
-    const correlative = seriesCount + 1;
-    const fullCode = `${series}-${String(correlative).padStart(7, '0')}`;
 
-    let invoiceStatus: 'ACCEPTED' | 'REJECTED' = 'ACCEPTED';
-    let externalId: string | null = null;
-    let qrCodeUrl: string | null = null;
-    let cdrHash: string | null = null;
-    let errorMessage: string | null = null;
-
-    if (isFiscal) {
-      const nfResponse = await this.nubefactService.emitComprobante({
-        invoiceType: params.invoiceType as 'BOLETA' | 'FACTURA',
-        series,
-        correlative,
-        customer: {
-          documentNumber: params.customer.documentNumber,
-          name: params.customer.name,
-          address: params.customer.address,
-          email: params.customer.email,
-        },
-        subtotal,
-        igvAmount,
-        totalAmount: total,
-        items: params.items.map((item) => ({
-          code: item.internalCode,
-          description: item.productName,
-          quantity: item.quantity,
-          unitPriceWithIgv: item.unitPrice,
-          subtotalWithIgv: item.subtotal,
-        })),
-      });
-
-      invoiceStatus = nfResponse.accepted ? 'ACCEPTED' : 'REJECTED';
-      externalId = nfResponse.externalId;
-      qrCodeUrl = nfResponse.qrCodeUrl;
-      cdrHash = nfResponse.cdrHash;
-      errorMessage = nfResponse.errorMessage || null;
-    }
-
-    return this.salesRepo.executeSaleTransaction({
-      code,
+    return {
       proformaId: params.proformaId,
-      customerId: params.customer.id,
+      customerId: params.customerId,
       sellerId: params.sellerId,
       subtotal,
-      igvAmount,
+      igvAmount: Number((total - subtotal).toFixed(2)),
       totalAmount: total,
       notes: params.notes,
       items: params.items,
@@ -422,15 +451,9 @@ export class SalesService {
       invoice: {
         type: params.invoiceType,
         series,
-        correlative,
-        fullCode,
-        status: invoiceStatus,
-        externalId,
-        qrCodeUrl,
-        cdrHash,
-        errorMessage,
+        status: series === 'NV01' ? 'ACCEPTED' : 'PENDING_TRANSMISSION',
       },
-    });
+    };
   }
 
   private splitPaymentsByAmount(

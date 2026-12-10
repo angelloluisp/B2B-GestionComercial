@@ -374,6 +374,7 @@ model Invoice {
   externalId   String?       @db.VarChar(100) // Ticket ID en Efact/SUNAT
   qrCodeUrl    String?       @db.Text
   cdrHash      String?       @db.VarChar(100)
+  pdfUrl       String?       @db.Text
   errorMessage String?       @db.Text
   issuedAt     DateTime      @default(now()) @db.Timestamptz(6)
 
@@ -462,4 +463,10 @@ model CreditVoucher {
   @@index([code])
   @@index([customerId])
   @@index([status])
+}
+
+// Correlativos atómicos (ventas, comprobantes, devoluciones, vales, proformas)
+model SequenceCounter {
+  key   String @id @db.VarChar(40)
+  value Int
 }
