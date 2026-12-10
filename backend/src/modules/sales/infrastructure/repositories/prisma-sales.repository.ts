@@ -211,7 +211,15 @@ export class PrismaSalesRepository implements ISalesRepository {
   }
 
   async updateInvoice(saleId: string, data: InvoiceUpdate): Promise<any> {
-    await this.prisma.invoice.update({ where: { saleId }, data });
+    const { countAttempt, ...fields } = data;
+    // Si la venta se anuló mientras se consultaba, no se pisa su estado
+    await this.prisma.invoice.updateMany({
+      where: { saleId, status: { not: 'ANULLED' } },
+      data: {
+        ...fields,
+        ...(countAttempt ? { syncAttempts: { increment: 1 } } : {}),
+      },
+    });
     return this.findSaleById(saleId);
   }
 

@@ -37,6 +37,8 @@ export interface NubefactEmitResponse {
 const TIMEOUT_MS = 10_000;
 /** Código de NubeFact: "Este documento ya existe" */
 const ALREADY_EXISTS = 23;
+/** Código de NubeFact: "El documento indicado no existe" */
+const NOT_FOUND = 24;
 
 const round2 = (n: number) => Number(n.toFixed(2));
 
@@ -76,6 +78,45 @@ export class NubefactService implements OnModuleInit {
           'NUBEFACT_API_URL y NUBEFACT_API_TOKEN son obligatorios en producción.',
         );
       }
+    }
+  }
+
+  isConfigured(): boolean {
+    const { apiUrl, apiToken } = this.credentials();
+    return Boolean(apiUrl && apiToken);
+  }
+
+  /**
+   * Consulta el estado sin enviar nada.
+   * Devuelve null si NubeFact no tiene el comprobante.
+   */
+  async consultComprobante(
+    invoiceType: 'BOLETA' | 'FACTURA',
+    series: string,
+    correlative: number,
+  ): Promise<NubefactEmitResponse | null> {
+    const { apiUrl, apiToken } = this.credentials();
+    const fullCode = `${series}-${String(correlative).padStart(7, '0')}`;
+    if (!apiUrl || !apiToken) return null;
+
+    try {
+      const { ok, result } = await this.post(apiUrl, apiToken, {
+        operacion: 'consultar_comprobante',
+        tipo_de_comprobante: invoiceType === 'FACTURA' ? 1 : 2,
+        serie: series,
+        numero: correlative,
+      });
+      if (result?.codigo === NOT_FOUND) return null;
+      // Un fallo de la consulta (token, servicio) no es un rechazo del comprobante
+      if (!ok || result?.errors) {
+        return this.pending(
+          fullCode,
+          `No se pudo consultar en NubeFact: ${result?.errors ?? 'sin detalle'}`,
+        );
+      }
+      return this.fromDocument(fullCode, result);
+    } catch (error: unknown) {
+      return this.noAnswer(fullCode, error);
     }
   }
 
@@ -174,39 +215,54 @@ export class NubefactService implements OnModuleInit {
         );
       }
 
-      const accepted = result.aceptada_por_sunat === true;
-      const sunatCode = result.sunat_responsecode;
-      const sunatError = Boolean(sunatCode) && String(sunatCode) !== '0';
-
-      return {
-        // Sin aceptación ni error de SUNAT: aún está en trámite
-        status: accepted
-          ? 'ACCEPTED'
-          : sunatError
-            ? 'REJECTED'
-            : 'PENDING_TRANSMISSION',
-        externalId: fullCode,
-        cdrHash: result.codigo_hash || '',
-        qrCodeUrl: result.cadena_para_codigo_qr || '',
-        pdfUrl:
-          result.enlace_del_pdf ||
-          (result.enlace ? `${result.enlace}.pdf` : ''),
-        errorMessage: sunatError
-          ? String(result.sunat_description ?? `Error SUNAT ${sunatCode}`)
-          : undefined,
-      };
+      return this.fromDocument(fullCode, result);
     } catch (error: unknown) {
       // Sin respuesta: no se sabe si llegó. Queda pendiente para reintentar
-      const message = error instanceof Error ? error.message : String(error);
-      this.logger.error(`[NUBEFACT SIN RESPUESTA] ${fullCode}: ${message}`);
-      return {
-        status: 'PENDING_TRANSMISSION',
-        externalId: fullCode,
-        cdrHash: '',
-        qrCodeUrl: '',
-        errorMessage: `Sin respuesta de NubeFact: ${message}`,
-      };
+      return this.noAnswer(fullCode, error);
     }
+  }
+
+  private fromDocument(fullCode: string, result: any): NubefactEmitResponse {
+    const accepted = result.aceptada_por_sunat === true;
+    const sunatCode = result.sunat_responsecode;
+    const sunatError = Boolean(sunatCode) && String(sunatCode) !== '0';
+
+    return {
+      // Sin aceptación ni error de SUNAT: aún está en trámite
+      status: accepted
+        ? 'ACCEPTED'
+        : sunatError
+          ? 'REJECTED'
+          : 'PENDING_TRANSMISSION',
+      externalId: fullCode,
+      cdrHash: result.codigo_hash || '',
+      qrCodeUrl: result.cadena_para_codigo_qr || '',
+      pdfUrl:
+        result.enlace_del_pdf ||
+        (result.enlace ? `${result.enlace}.pdf` : ''),
+      errorMessage: sunatError
+        ? String(result.sunat_description ?? `Error SUNAT ${sunatCode}`)
+        : undefined,
+    };
+  }
+
+  private pending(
+    fullCode: string,
+    errorMessage: string,
+  ): NubefactEmitResponse {
+    return {
+      status: 'PENDING_TRANSMISSION',
+      externalId: fullCode,
+      cdrHash: '',
+      qrCodeUrl: '',
+      errorMessage,
+    };
+  }
+
+  private noAnswer(fullCode: string, error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    this.logger.error(`[NUBEFACT SIN RESPUESTA] ${fullCode}: ${message}`);
+    return this.pending(fullCode, `Sin respuesta de NubeFact: ${message}`);
   }
 
   private async post(apiUrl: string, apiToken: string, body: object) {

@@ -37,23 +37,8 @@ import type { Sale } from '../../../core/models/sale.model';
                 <span class="font-mono text-xs font-bold text-slate-800 block">{{
                   sale.invoice?.fullCode || 'NV01-INT'
                 }}</span>
-                <span
-                  class="text-[9px] font-semibold block"
-                  [ngClass]="
-                    isCancelled(sale)
-                      ? 'text-rose-600'
-                      : isInternalSale(sale)
-                        ? 'text-slate-500'
-                        : 'text-emerald-700'
-                  "
-                >
-                  {{
-                    isCancelled(sale)
-                      ? '● Anulado'
-                      : isInternalSale(sale)
-                        ? '○ Nota de Venta'
-                        : '● ' + (sale.invoice?.status || 'Aceptado')
-                  }}
+                <span class="text-[9px] font-semibold block" [ngClass]="statusClass(sale)">
+                  {{ statusLabel(sale) }}
                 </span>
               </div>
             </div>
@@ -166,17 +151,9 @@ import type { Sale } from '../../../core/models/sale.model';
                     <span class="font-bold text-slate-800">{{
                       sale.invoice?.fullCode || 'NV01-INT'
                     }}</span>
-                    @if (isCancelled(sale)) {
-                      <span class="block text-[10px] font-semibold text-rose-600">● Anulado</span>
-                    } @else if (isInternalSale(sale)) {
-                      <span class="block text-[10px] font-semibold text-slate-500"
-                        >○ Modo Interno</span
-                      >
-                    } @else {
-                      <span class="block text-[10px] font-semibold text-emerald-700"
-                        >● {{ sale.invoice?.status || 'Aceptado' }}</span
-                      >
-                    }
+                    <span class="block text-[10px] font-semibold" [ngClass]="statusClass(sale)">
+                      {{ statusLabel(sale) }}
+                    </span>
                   </td>
 
                   <td class="px-4 py-3">
@@ -262,6 +239,37 @@ export class SalesTableComponent {
 
   isCancelled(sale: Sale): boolean {
     return sale.invoice?.status === 'ANULLED' || !!sale.notes?.includes('[ANULADA]');
+  }
+
+  /** Más de 24 horas sin respuesta de SUNAT: necesita que alguien lo revise */
+  isStuck(sale: Sale): boolean {
+    const invoice = sale.invoice;
+    return (
+      invoice?.status === 'PENDING_TRANSMISSION' &&
+      Date.now() - new Date(invoice.issuedAt).getTime() > 24 * 60 * 60 * 1000
+    );
+  }
+
+  statusLabel(sale: Sale): string {
+    if (this.isCancelled(sale)) return '● Anulado';
+    if (this.isInternalSale(sale)) return '○ Nota de Venta';
+    if (this.isStuck(sale)) return '⚠ Pendiente +24 h';
+    switch (sale.invoice?.status) {
+      case 'REJECTED':
+        return '✕ Rechazado';
+      case 'PENDING_TRANSMISSION':
+        return '◌ Pendiente SUNAT';
+      default:
+        return '● Aceptado';
+    }
+  }
+
+  statusClass(sale: Sale): string {
+    if (this.isCancelled(sale)) return 'text-rose-600';
+    if (this.isInternalSale(sale)) return 'text-slate-500';
+    if (sale.invoice?.status === 'REJECTED' || this.isStuck(sale)) return 'text-rose-600';
+    if (sale.invoice?.status === 'PENDING_TRANSMISSION') return 'text-amber-600';
+    return 'text-emerald-700';
   }
 
   isInternalSale(sale: Sale): boolean {

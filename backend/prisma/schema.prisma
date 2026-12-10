@@ -375,6 +375,8 @@ model Invoice {
   qrCodeUrl    String?       @db.Text
   cdrHash      String?       @db.VarChar(100)
   pdfUrl       String?       @db.Text
+  syncAttempts  Int       @default(0) // revisiones automáticas realizadas
+  lastCheckedAt DateTime? @db.Timestamptz(6)
   errorMessage String?       @db.Text
   issuedAt     DateTime      @default(now()) @db.Timestamptz(6)
 

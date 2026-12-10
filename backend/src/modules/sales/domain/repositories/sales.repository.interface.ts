@@ -38,6 +38,9 @@ export interface InvoiceUpdate {
   pdfUrl?: string | null;
   cdrHash?: string | null;
   errorMessage?: string | null;
+  lastCheckedAt?: Date;
+  /** Suma una revisión automática */
+  countAttempt?: boolean;
 }
 
 export const SALES_REPOSITORY = Symbol('SALES_REPOSITORY');

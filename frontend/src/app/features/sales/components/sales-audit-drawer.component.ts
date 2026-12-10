@@ -110,6 +110,9 @@ import type { Sale } from '../../../core/models/sale.model';
                       <a [href]="s.invoice?.pdfUrl" target="_blank" rel="noopener noreferrer" class="text-emerald-800 font-bold underline">Ver PDF</a>
                     }
                   </div>
+                  @if (s.invoice?.lastCheckedAt) {
+                    <p class="text-[10px] text-slate-400">Última revisión: {{ s.invoice?.lastCheckedAt | date:'dd/MM/yyyy HH:mm' }}</p>
+                  }
                   @if (s.invoice?.errorMessage) {
                     <p class="text-[11px] text-rose-700">{{ s.invoice?.errorMessage }}</p>
                   }

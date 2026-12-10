@@ -86,6 +86,16 @@ describe('NubefactService', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('al consultar: null si no existe; un fallo no cuenta como rechazo', async () => {
+    withCredentials({ errors: 'Documento no existe', codigo: 24 });
+    const service = new NubefactService();
+    expect(await service.consultComprobante('BOLETA', 'B001', 7)).toBeNull();
+
+    withCredentials({ errors: 'Token incorrecto', codigo: 10 });
+    const r = await service.consultComprobante('BOLETA', 'B001', 7);
+    expect(r?.status).toBe('PENDING_TRANSMISSION');
+  });
+
   it('identifica el tipo de documento y usa la fecha de Perú', () => {
     expect(documentType('20600695771')).toBe('6');
     expect(documentType('71234567')).toBe('1');

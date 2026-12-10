@@ -13,7 +13,10 @@ import type {
 } from '../../domain/repositories/sales.repository.interface.js';
 import type { CreateSaleDto } from '../dtos/create-sale.dto.js';
 import { PrismaService } from '../../../../core/prisma/prisma.service.js';
-import { NubefactService } from '../../infrastructure/services/nubefact.service.js';
+import {
+  NubefactService,
+  type NubefactEmitResponse,
+} from '../../infrastructure/services/nubefact.service.js';
 import { PricingCalculatorService } from '../../../../core/pricing/pricing-calculator.service.js';
 import { ProformaStatus } from '@prisma/client';
 
@@ -366,10 +369,46 @@ export class SalesService {
   }
 
   /**
+   * Revisión automática: primero consulta y solo envía si NubeFact no tiene
+   * el comprobante, para no duplicarlo.
+   */
+  async syncInvoice(saleId: string) {
+    const sale = await this.salesRepo.findSaleById(saleId);
+    const invoice = sale.invoice;
+    if (invoice?.status !== 'PENDING_TRANSMISSION') return sale;
+
+    const found = await this.nubefactService.consultComprobante(
+      invoice.type,
+      invoice.series,
+      invoice.correlative,
+    );
+    if (!found) return this.emitInvoice(sale, true, true);
+    return this.saveInvoiceResult(saleId, found, true);
+  }
+
+  private saveInvoiceResult(
+    saleId: string,
+    response: NubefactEmitResponse,
+    automatic: boolean,
+  ) {
+    return this.salesRepo.updateInvoice(saleId, {
+      status: response.status,
+      externalId: response.externalId,
+      errorMessage: response.errorMessage || null,
+      // Una respuesta sin datos no borra el PDF ni el hash ya guardados
+      ...(response.qrCodeUrl ? { qrCodeUrl: response.qrCodeUrl } : {}),
+      ...(response.pdfUrl ? { pdfUrl: response.pdfUrl } : {}),
+      ...(response.cdrHash ? { cdrHash: response.cdrHash } : {}),
+      lastCheckedAt: new Date(),
+      countAttempt: automatic,
+    });
+  }
+
+  /**
    * Envía a NubeFact una venta YA guardada. Un fallo nunca deshace la venta:
    * el comprobante queda pendiente o rechazado y se puede reintentar.
    */
-  private async emitInvoice(sale: any, isRetry = false) {
+  private async emitInvoice(sale: any, isRetry = false, automatic = false) {
     const invoice = sale?.invoice;
     if (!invoice || invoice.type === 'NOTA_VENTA') return sale;
 
@@ -403,14 +442,7 @@ export class SalesService {
       consultIfExists: isRetry && !numberTaken,
     });
 
-    return this.salesRepo.updateInvoice(sale.id, {
-      status: response.status,
-      externalId: response.externalId,
-      qrCodeUrl: response.qrCodeUrl || null,
-      pdfUrl: response.pdfUrl || null,
-      cdrHash: response.cdrHash || null,
-      errorMessage: response.errorMessage || null,
-    });
+    return this.saveInvoiceResult(sale.id, response, automatic);
   }
 
   private buildSale(params: {
