@@ -4,6 +4,7 @@ import { authGuard } from './core/guards/auth.guard';
 import { roleGuard } from './core/guards/role.guard';
 import { guestGuard } from './core/guards/guest.guard';
 import { AuthService } from './core/services/auth.service';
+import { homePathFor } from './core/auth/home-path';
 import { inject } from '@angular/core';
 
 export const routes: Routes = [
@@ -35,6 +36,14 @@ export const routes: Routes = [
     component: AdminLayoutComponent,
     canActivate: [authGuard],
     children: [
+      {
+        path: 'dashboard',
+        canActivate: [roleGuard],
+        data: { roles: ['ADMIN', 'MANAGER', 'WAREHOUSE'] },
+        loadComponent: () =>
+          import('./features/dashboard/dashboard.component').then((m) => m.DashboardComponent),
+        title: 'Inicio | Sistema de Repuestos',
+      },
       {
         path: 'proformas',
         canActivate: [roleGuard],
@@ -139,16 +148,7 @@ export const routes: Routes = [
       {
         path: '',
         pathMatch: 'full',
-        redirectTo: () => {
-          const auth = inject(AuthService);
-          const role = auth.currentUser()?.role;
-
-          if (role === 'WAREHOUSE') {
-            return 'catalog';
-          }
-
-          return 'proformas/create';
-        },
+        redirectTo: () => homePathFor(inject(AuthService).currentUser()?.role),
       },
     ],
   },

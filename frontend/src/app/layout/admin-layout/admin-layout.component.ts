@@ -122,6 +122,33 @@ import { ToastService } from '../../core/services/toast.service';
 
           <!-- NAVEGACIÓN -->
           <nav class="p-3 space-y-4">
+            @if (canViewDashboard()) {
+              <a
+                routerLink="/dashboard"
+                (click)="onNavigate()"
+                routerLinkActive="!bg-[#064e3b] !text-white shadow-xs active-item"
+                class="flex items-center gap-3 px-3 py-2 rounded-lg text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 transition-all text-xs font-medium group"
+                title="Inicio"
+              >
+                <svg
+                  class="w-4 h-4 text-slate-400 group-hover:text-slate-600 group-[.active-item]:text-emerald-300 transition-colors shrink-0"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                >
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M3 12l9-9 9 9M5 10v10h5v-6h4v6h5V10"
+                  ></path>
+                </svg>
+                @if (sidebarExpanded() || mobileMenuOpen()) {
+                  <span class="truncate">Inicio</span>
+                }
+              </a>
+            }
+
             <!-- SECCIÓN 1: OPERACIONES & CAJA -->
             @if (hasProformasAccess() || canAccessSales()) {
               <div>
@@ -616,6 +643,11 @@ export class AdminLayoutComponent implements OnInit {
   public currentUser = this.authService.currentUser;
   public modules = this.authService.authorizedModules;
 
+  public canViewDashboard = computed(() => {
+    const role = this.currentUser()?.role;
+    return role === 'ADMIN' || role === 'MANAGER' || role === 'WAREHOUSE';
+  });
+
   public canViewApprovals = computed(() => {
     const role = this.currentUser()?.role;
     return role === 'ADMIN' || role === 'MANAGER';
@@ -642,7 +674,8 @@ export class AdminLayoutComponent implements OnInit {
         m.moduleCode !== 'SALES' &&
         m.path !== '/approvals' &&
         m.path !== '/sales' &&
-        m.path !== '/promotions',
+        m.path !== '/promotions' &&
+        m.path !== '/dashboard',
     );
   });
 
@@ -663,6 +696,7 @@ export class AdminLayoutComponent implements OnInit {
 
   currentRouteTitle(): string {
     const url = this.router.url;
+    if (url.includes('/dashboard')) return 'Inicio';
     if (url.includes('/sales/checkout')) return 'Checkout (F8)';
     if (url.includes('/sales')) return 'Historial Ventas';
     if (url.includes('/promotions')) return 'Promociones';

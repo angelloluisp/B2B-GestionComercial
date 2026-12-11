@@ -4,6 +4,7 @@ import { CommonModule } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators, FormControl } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
 import { AuthService } from '../../../core/services/auth.service';
+import { homePathFor } from '../../../core/auth/home-path';
 import { environment } from '../../../../environments/environment.development';
 
 interface LoginForm {
@@ -246,13 +247,8 @@ export class LoginComponent {
     this.authService.login({ email: email!, password: password! }).subscribe({
       next: () => {
         this.isLoading.set(false);
-        const role = this.authService.currentUser()?.role;
-
-        if (role === 'WAREHOUSE') {
-          this.router.navigate(['/catalog'], { replaceUrl: true });
-        } else {
-          this.router.navigate(['/proformas/create'], { replaceUrl: true });
-        }
+        const home = homePathFor(this.authService.currentUser()?.role);
+        this.router.navigate([home], { replaceUrl: true });
       },
       error: (err) => {
         this.isLoading.set(false);

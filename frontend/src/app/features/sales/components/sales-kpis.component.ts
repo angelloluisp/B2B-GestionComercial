@@ -33,7 +33,7 @@ import { CommonModule } from '@angular/common';
             <span class="text-2xl font-black font-mono text-slate-900">{{ invoicesCount() }}</span>
             <span class="text-xs font-semibold text-slate-500 font-mono">docs</span>
           </div>
-          <span class="text-[10px] text-slate-500 font-mono mt-0.5 block">Boletas (B001) & Facturas (F001)</span>
+          <span class="text-[10px] text-slate-500 font-mono mt-0.5 block">Boletas y facturas</span>
         </div>
         <div class="w-10 h-10 rounded-xl bg-slate-50 border border-slate-200 text-slate-600 flex items-center justify-center text-base">
           📑

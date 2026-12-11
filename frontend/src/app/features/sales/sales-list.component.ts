@@ -430,7 +430,7 @@ export class SalesListComponent implements OnInit {
       (s) =>
         !this.isSaleCancelled(s) &&
         !!s.invoice &&
-        (s.invoice.series === 'B001' || s.invoice.series === 'F001'),
+        s.invoice.type !== 'NOTA_VENTA',
     ).length;
   });
 

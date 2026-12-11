@@ -18,6 +18,7 @@ import { DemoProtectionGuard } from './core/guards/demo-protection.guard.js';
 import { PromotionsModule } from './modules/promotions/promotions.module.js';
 import { ProspectsModule } from './modules/prospects/prospects.module.js';
 import { PricingModule } from './core/pricing/pricing.module.js';
+import { DashboardModule } from './modules/dashboard/dashboard.module.js';
 
 @Module({
   imports: [
@@ -43,6 +44,7 @@ import { PricingModule } from './core/pricing/pricing.module.js';
     PromotionsModule,
     PrismaModule,
     PricingModule,
+    DashboardModule,
   ],
   controllers: [HealthController],
   providers: [

@@ -2,6 +2,7 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { AuthService } from '../services/auth.service';
+import { homePathFor } from '../auth/home-path';
 
 export const roleGuard: CanActivateFn = (route) => {
     const authService = inject(AuthService);
@@ -15,5 +16,5 @@ export const roleGuard: CanActivateFn = (route) => {
     }
 
     // Redirección segura según el rol para evitar bucles
-    return router.createUrlTree([user?.role === 'WAREHOUSE' ? '/catalog' : '/proformas/create']);
+    return router.createUrlTree([homePathFor(user?.role)]);
 };
