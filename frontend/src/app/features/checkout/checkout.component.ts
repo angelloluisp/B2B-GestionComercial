@@ -329,6 +329,11 @@ export class CheckoutComponent implements OnInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (prof: any) => {
+          if (prof.status === 'CONVERTED') {
+            this.toast.show(`La proforma ${prof.code} ya fue cobrada.`, 'error');
+            this.router.navigate(['/sales'], { replaceUrl: true });
+            return;
+          }
           this.proformaCode.set(prof.code);
           this.customerId.set(prof.customer?.id || '');
           this.isApproved.set(prof.status === 'APPROVED' || prof.status === 'PENDING');
@@ -471,7 +476,7 @@ export class CheckoutComponent implements OnInit {
 
   closeSplitModalAndGoToSales(): void {
     this.splitResultModal.set(null);
-    this.router.navigate(['/sales']);
+    this.router.navigate(['/sales'], { replaceUrl: true });
   }
 
   processSale(payment: {
@@ -524,7 +529,8 @@ export class CheckoutComponent implements OnInit {
             return;
           }
           this.showSaleResult(typedSale);
-          this.router.navigate(['/sales']);
+          // "Atrás" no debe reabrir un cobro ya realizado
+          this.router.navigate(['/sales'], { replaceUrl: true });
         },
         error: (err) => {
           this.isSubmitting.set(false);

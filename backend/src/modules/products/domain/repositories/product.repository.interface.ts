@@ -47,7 +47,29 @@ export interface ProductSearchParams {
   limit?: number;
 }
 
+export interface CatalogPageParams {
+  query?: string;
+  category?: string;
+  page: number;
+  pageSize: number;
+}
+
+export interface CatalogPage {
+  items: ProductEntity[];
+  total: number; // coincidencias con el filtro actual
+  page: number;
+  pageSize: number;
+  // Totales de todo el catálogo activo, no solo de la página
+  summary: {
+    totalProducts: number;
+    totalUnits: number;
+    lowStockCount: number;
+    categories: { name: string; count: number }[];
+  };
+}
+
 export interface IProductRepository {
+  findCatalogPage(params: CatalogPageParams): Promise<CatalogPage>;
   findById(id: string): Promise<ProductEntity | null>;
   findByInternalCode(internalCode: string): Promise<ProductEntity | null>;
   findByBarcode(barcode: string): Promise<ProductEntity | null>; // <--- AGREGAR ESTA LÍNEA

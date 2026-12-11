@@ -165,7 +165,7 @@ export interface PreviewImageState {
               @for (prod of products(); track prod.id; let idx = $index) {
                 <tr class="hover:bg-slate-50/60 transition-colors">
                   <td class="py-3 px-3 text-center font-mono text-[11px] text-slate-400">
-                    {{ idx + 1 < 10 ? '0' + (idx + 1) : idx + 1 }}
+                    {{ startIndex() + idx + 1 < 10 ? '0' + (startIndex() + idx + 1) : startIndex() + idx + 1 }}
                   </td>
 
                   <td class="py-3 px-4">
@@ -366,6 +366,7 @@ export class CatalogTableComponent {
   products = input.required<Product[]>();
   isLoading = input<boolean>(false);
   canManage = input<boolean>(false);
+  startIndex = input(0);
 
   openStock = output<Product>();
   openEdit = output<Product>();

@@ -14,6 +14,7 @@ import type { CreateProductDto } from '../dtos/create-product.dto.js';
 import type { UpdateProductDto } from '../dtos/update-product.dto.js';
 import type { SetSupplierStockDto } from '../dtos/set-supplier-stock.dto.js';
 import type { SearchProductDto } from '../dtos/search-product.dto.js';
+import type { CatalogQueryDto } from '../dtos/catalog-query.dto.js';
 
 @Injectable()
 export class ProductService {
@@ -53,6 +54,15 @@ export class ProductService {
       brand: filters.brand?.trim() || undefined,
       inStock: filters.inStock,
       limit,
+    });
+  }
+
+  findCatalogPage(filters: CatalogQueryDto) {
+    return this.productRepository.findCatalogPage({
+      query: filters.query?.trim() || undefined,
+      category: filters.category || undefined,
+      page: filters.page ?? 1,
+      pageSize: filters.pageSize ?? 50,
     });
   }
 

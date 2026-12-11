@@ -57,3 +57,16 @@ export interface ProductSearchFilters {
   isTaxable?: boolean; // <--- Filtro por semáforo fiscal
   limit?: number;
 }
+
+export interface CatalogPage {
+  items: Product[];
+  total: number;
+  page: number;
+  pageSize: number;
+  summary: {
+    totalProducts: number;
+    totalUnits: number;
+    lowStockCount: number;
+    categories: { name: string; count: number }[];
+  };
+}

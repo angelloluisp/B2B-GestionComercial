@@ -22,6 +22,7 @@ import { CreateProductDto } from '../../application/dtos/create-product.dto.js';
 import { UpdateProductDto } from '../../application/dtos/update-product.dto.js';
 import { SetSupplierStockDto } from '../../application/dtos/set-supplier-stock.dto.js';
 import { SearchProductDto } from '../../application/dtos/search-product.dto.js';
+import { CatalogQueryDto } from '../../application/dtos/catalog-query.dto.js';
 
 @Controller('products')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -36,6 +37,12 @@ export class ProductController {
     ) {
         const parsedLimit = limit ? parseInt(limit, 10) : 20;
         return this.productService.search(filters, parsedLimit);
+    }
+
+    @Get('catalog')
+    @Roles(Role.ADMIN, Role.MANAGER, Role.SELLER, Role.WAREHOUSE)
+    async catalog(@Query() filters: CatalogQueryDto) {
+        return this.productService.findCatalogPage(filters);
     }
 
     @Get('by-code/:code')

@@ -6,6 +6,8 @@ import type {
   CreateProductData,
   UpdateProductData,
   ProductSearchParams,
+  CatalogPageParams,
+  CatalogPage,
   SupplierStockInput,
 } from '../../domain/repositories/product.repository.interface.js';
 import {
@@ -152,6 +154,66 @@ export class PrismaProductRepository implements IProductRepository {
     });
 
     return records.map((r) => this.mapToEntity(r));
+  }
+
+  async findCatalogPage(params: CatalogPageParams): Promise<CatalogPage> {
+    const where: Prisma.ProductWhereInput = { isActive: true };
+    if (params.category) where.category = params.category;
+    if (params.query) {
+      const match = { contains: params.query, mode: 'insensitive' as const };
+      where.OR = [
+        { internalCode: match },
+        { barcode: match },
+        { name: match },
+        { brand: match },
+      ];
+    }
+
+    const [records, total, categories, units, lowStock] = await Promise.all([
+      this.prisma.product.findMany({
+        where,
+        include: PRODUCT_INCLUDE,
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        skip: (params.page - 1) * params.pageSize,
+        take: params.pageSize,
+      }),
+      this.prisma.product.count({ where }),
+      this.prisma.product.groupBy({
+        by: ['category'],
+        where: { isActive: true },
+        _count: { _all: true },
+        orderBy: { category: 'asc' },
+      }),
+      this.prisma.supplierProductStock.aggregate({
+        where: { product: { isActive: true } },
+        _sum: { stock: true },
+      }),
+      // Compara la suma de stock por proveedor con el mínimo de cada producto
+      this.prisma.$queryRaw<{ count: number }[]>`
+        SELECT COUNT(*)::int AS count FROM (
+          SELECT p.id FROM "Product" p
+          LEFT JOIN "SupplierProductStock" s ON s."productId" = p.id
+          WHERE p."isActive"
+          GROUP BY p.id
+          HAVING COALESCE(SUM(s.stock), 0) <= p."minStock"
+        ) AS low`,
+    ]);
+
+    return {
+      items: records.map((record) => this.mapToEntity(record)),
+      total,
+      page: params.page,
+      pageSize: params.pageSize,
+      summary: {
+        totalProducts: categories.reduce((acc, c) => acc + c._count._all, 0),
+        totalUnits: units._sum.stock ?? 0,
+        lowStockCount: lowStock[0]?.count ?? 0,
+        categories: categories.map((c) => ({
+          name: c.category,
+          count: c._count._all,
+        })),
+      },
+    };
   }
 
   async create(data: CreateProductData): Promise<ProductEntity> {

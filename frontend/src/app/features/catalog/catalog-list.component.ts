@@ -11,6 +11,7 @@ import {
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import type { Subscription } from 'rxjs';
 import { ProductsApiService } from '../../core/api/products-api.service';
 import { SuppliersApiService, type SupplierItem } from '../../core/api/suppliers-api.service';
 import { AuthService } from '../../core/services/auth.service';
@@ -24,7 +25,9 @@ import {
   ProductFormModalComponent,
   type ProductFormData,
 } from './components/product-form-modal.component';
-import type { Product } from '../../core/models/product.model';
+import type { CatalogPage, Product } from '../../core/models/product.model';
+
+const ALL_CATEGORIES = 'Todas las Líneas';
 
 @Component({
   selector: 'app-catalog-list',
@@ -48,28 +51,54 @@ import type { Product } from '../../core/models/product.model';
       />
 
       <app-catalog-kpis
-        [totalProducts]="products().length"
-        [totalUnits]="totalUnitsStock()"
+        [totalProducts]="summary().totalProducts"
+        [totalUnits]="summary().totalUnits"
         [suppliersCount]="suppliers().length"
-        [lowStockCount]="lowStockCount()"
+        [lowStockCount]="summary().lowStockCount"
       />
 
       <app-catalog-filters
         [categories]="categoryLines()"
         [selectedCategory]="selectedCategory()"
         [searchQuery]="searchQuery()"
-        [totalFiltered]="filteredProducts().length"
-        (categoryChange)="selectedCategory.set($event)"
-        (searchChange)="searchQuery.set($event)"
+        [totalFiltered]="total()"
+        (categoryChange)="onCategoryChange($event)"
+        (searchChange)="onSearchChange($event)"
       />
 
       <app-catalog-table
-        [products]="filteredProducts()"
+        [products]="products()"
+        [startIndex]="(page() - 1) * pageSize"
         [isLoading]="isLoading()"
         [canManage]="canManageStock()"
         (openStock)="selectedProductForStock.set($event)"
         (openEdit)="openEditModal($event)"
       />
+
+      @if (totalPages() > 1) {
+        <nav
+          class="flex items-center justify-between gap-2 text-xs font-mono text-slate-500"
+          aria-label="Paginación del catálogo"
+        >
+          <button
+            type="button"
+            (click)="goToPage(page() - 1)"
+            [disabled]="page() <= 1 || isLoading()"
+            class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            &larr; Anterior
+          </button>
+          <span>Página {{ page() }} de {{ totalPages() }}</span>
+          <button
+            type="button"
+            (click)="goToPage(page() + 1)"
+            [disabled]="page() >= totalPages() || isLoading()"
+            class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            Siguiente &rarr;
+          </button>
+        </nav>
+      }
 
       @if (selectedProductForStock()) {
         <app-stock-modal
@@ -108,8 +137,22 @@ export class CatalogListComponent implements OnInit {
   isSavingStock = signal(false);
   isSavingProduct = signal(false);
 
+  readonly pageSize = 50;
+  page = signal(1);
+  total = signal(0);
+  totalPages = computed(() => Math.max(1, Math.ceil(this.total() / this.pageSize)));
+  summary = signal<CatalogPage['summary']>({
+    totalProducts: 0,
+    totalUnits: 0,
+    lowStockCount: 0,
+    categories: [],
+  });
+
   searchQuery = signal('');
-  selectedCategory = signal('Todas las Líneas');
+  selectedCategory = signal(ALL_CATEGORIES);
+
+  private searchTimer?: ReturnType<typeof setTimeout>;
+  private loadSubscription?: Subscription;
 
   readonly baseCategories = [
     'Frenos',
@@ -130,46 +173,35 @@ export class CatalogListComponent implements OnInit {
   });
 
   dynamicFormCategories = computed(() => {
-    const fromDb = this.products()
-      .map((p) => p.category?.trim())
-      .filter((c): c is string => Boolean(c));
+    const fromDb = this.summary()
+      .categories.map((c) => c.name.trim())
+      .filter(Boolean);
     return Array.from(new Set([...this.baseCategories, ...fromDb]));
   });
 
   categoryLines = computed<CategoryLine[]>(() => {
-    const all = this.products();
-    const uniqueCats = this.dynamicFormCategories();
-
+    const counts = new Map(this.summary().categories.map((c) => [c.name, c.count]));
     return [
-      { name: 'Todas las Líneas', count: all.length },
-      ...uniqueCats.map((cat) => ({
-        name: cat,
-        count: all.filter((p) => p.category === cat).length,
-      })),
+      { name: ALL_CATEGORIES, count: this.summary().totalProducts },
+      ...this.dynamicFormCategories().map((name) => ({ name, count: counts.get(name) ?? 0 })),
     ];
   });
 
-  filteredProducts = computed(() => {
-    const query = this.searchQuery().toLowerCase().trim();
-    const cat = this.selectedCategory();
-    return this.products().filter((p) => {
-      const matchCat = cat === 'Todas las Líneas' || p.category === cat;
-      const matchQuery =
-        !query ||
-        p.name.toLowerCase().includes(query) ||
-        p.internalCode.toLowerCase().includes(query) ||
-        p.brand.toLowerCase().includes(query) ||
-        (p.barcode && p.barcode.toLowerCase().includes(query));
-      return matchCat && matchQuery;
-    });
-  });
+  onCategoryChange(category: string): void {
+    this.selectedCategory.set(category);
+    this.goToPage(1);
+  }
 
-  totalUnitsStock = computed(() =>
-    this.products().reduce((acc, p) => acc + (p.totalStock || 0), 0),
-  );
-  lowStockCount = computed(
-    () => this.products().filter((p) => (p.totalStock || 0) <= (p.minStock || 5)).length,
-  );
+  onSearchChange(query: string): void {
+    this.searchQuery.set(query);
+    clearTimeout(this.searchTimer);
+    this.searchTimer = setTimeout(() => this.goToPage(1), 300);
+  }
+
+  goToPage(page: number): void {
+    this.page.set(page);
+    this.loadProducts();
+  }
 
   @HostListener('window:keydown', ['$event'])
   handleShortcuts(event: KeyboardEvent): void {
@@ -201,13 +233,29 @@ export class CatalogListComponent implements OnInit {
   }
 
   loadProducts(): void {
+    clearTimeout(this.searchTimer);
+    // Una respuesta atrasada no debe pisar a la búsqueda más reciente
+    this.loadSubscription?.unsubscribe();
     this.isLoading.set(true);
-    this.productsApi
-      .search({ limit: 100 })
+    const category = this.selectedCategory();
+    this.loadSubscription = this.productsApi
+      .catalog({
+        page: this.page(),
+        pageSize: this.pageSize,
+        query: this.searchQuery().trim(),
+        category: category === ALL_CATEGORIES ? undefined : category,
+      })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (res) => {
-          this.products.set(res);
+          this.summary.set(res.summary);
+          this.total.set(res.total);
+          // La página actual puede quedar vacía tras editar
+          if (res.items.length === 0 && res.page > 1) {
+            this.goToPage(Math.max(1, Math.ceil(res.total / this.pageSize)));
+            return;
+          }
+          this.products.set(res.items);
           this.isLoading.set(false);
         },
         error: () => {

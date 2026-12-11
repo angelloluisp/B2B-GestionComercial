@@ -249,9 +249,9 @@ export class LoginComponent {
         const role = this.authService.currentUser()?.role;
 
         if (role === 'WAREHOUSE') {
-          this.router.navigate(['/catalog']);
+          this.router.navigate(['/catalog'], { replaceUrl: true });
         } else {
-          this.router.navigate(['/proformas/create']);
+          this.router.navigate(['/proformas/create'], { replaceUrl: true });
         }
       },
       error: (err) => {

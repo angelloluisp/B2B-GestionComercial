@@ -2,7 +2,7 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable, tap } from 'rxjs';
-import type { Product, ProductSearchFilters } from '../models/product.model';
+import type { CatalogPage, Product, ProductSearchFilters } from '../models/product.model';
 import { environment } from '../../../environments/environment.development';
 
 @Injectable({
@@ -40,6 +40,20 @@ export class ProductsApiService {
         error: () => this.isSearching.set(false),
       }),
     );
+  }
+
+  catalog(filters: {
+    page: number;
+    pageSize: number;
+    query?: string;
+    category?: string;
+  }): Observable<CatalogPage> {
+    let params = new HttpParams()
+      .set('page', filters.page)
+      .set('pageSize', filters.pageSize);
+    if (filters.query) params = params.set('query', filters.query);
+    if (filters.category) params = params.set('category', filters.category);
+    return this.http.get<CatalogPage>(`${this.baseUrl}/catalog`, { params });
   }
 
   findByCode(code: string): Observable<Product> {
