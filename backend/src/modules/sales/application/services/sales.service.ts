@@ -1,4 +1,5 @@
 // backend/src/modules/sales/application/services/sales.service.ts
+import { type PageParams, toPage } from '../../../../core/pagination/page.js';
 import {
   Injectable,
   Inject,
@@ -587,6 +588,16 @@ export class SalesService {
     }
 
     return { fiscalPayments, internalPayments };
+  }
+
+  async getSalesPage(q: PageParams, sellerId?: string) {
+    const { items, total } = await this.salesRepo.findSalesPage(q, sellerId);
+    return toPage(items, total, q);
+  }
+
+  /** El margen usa costos: solo lo reciben quienes pueden verlos */
+  getSalesSummary(sellerId: string | undefined, canSeeCost: boolean) {
+    return this.salesRepo.salesSummary(sellerId, canSeeCost);
   }
 
   async getAllSales(sellerId?: string) {

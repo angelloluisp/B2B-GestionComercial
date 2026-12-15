@@ -239,6 +239,77 @@ export class PrismaSalesRepository implements ISalesRepository {
     return sale;
   }
 
+  /** Ventas que no están anuladas (por comprobante anulado o marca en notas) */
+  private readonly notCancelled = {
+    // notes puede ser null: sin el OR, NOT(contains) descartaría esas ventas
+    AND: [
+      { NOT: { invoice: { is: { status: 'ANULLED' as const } } } },
+      { OR: [{ notes: null }, { NOT: { notes: { contains: '[ANULADA]' } } }] },
+    ],
+  };
+
+  async findSalesPage(
+    q: { page: number; pageSize: number; search?: string },
+    sellerId?: string,
+  ): Promise<{ items: any[]; total: number }> {
+    const search = q.search?.trim();
+    const where = {
+      ...(sellerId ? { sellerId } : {}),
+      ...(search
+        ? {
+            OR: [
+              { code: { contains: search, mode: 'insensitive' as const } },
+              { customer: { name: { contains: search, mode: 'insensitive' as const } } },
+              { customer: { documentNumber: { contains: search } } },
+              { invoice: { is: { fullCode: { contains: search, mode: 'insensitive' as const } } } },
+            ],
+          }
+        : {}),
+    };
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.sale.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: (q.page - 1) * q.pageSize,
+        take: q.pageSize,
+        include: {
+          customer: true,
+          seller: { select: { email: true } },
+          details: { include: { product: true } },
+          payments: true,
+          invoice: true,
+        },
+      }),
+      this.prisma.sale.count({ where }),
+    ]);
+    return { items, total };
+  }
+
+  /** Cifras del encabezado sobre TODAS las ventas (no solo la página visible) */
+  async salesSummary(sellerId?: string, withMargin = true) {
+    const base = { ...(sellerId ? { sellerId } : {}), ...this.notCancelled };
+    const [agg, invoices] = await Promise.all([
+      this.prisma.sale.aggregate({ where: base, _count: { _all: true }, _sum: { totalAmount: true, subtotal: true } }),
+      this.prisma.sale.count({ where: { ...base, invoice: { is: { type: { not: 'NOTA_VENTA' } } } } }),
+    ]);
+    let margin: number | null = null;
+    if (withMargin) {
+      const revenue = Number(agg._sum.subtotal ?? 0);
+      const cost = await this.prisma.saleDetail.findMany({
+        where: { sale: base },
+        select: { costPrice: true, quantity: true },
+      });
+      const totalCost = cost.reduce((a, d) => a + Number(d.costPrice ?? 0) * d.quantity, 0);
+      margin = revenue === 0 ? 0 : Number((((revenue - totalCost) / revenue) * 100).toFixed(1));
+    }
+    return {
+      activeCount: agg._count._all,
+      totalAmount: Number(agg._sum.totalAmount ?? 0),
+      invoicesCount: invoices,
+      margin,
+    };
+  }
+
   async findAllSales(sellerId?: string): Promise<any[]> {
     return this.prisma.sale.findMany({
       ...(sellerId ? { where: { sellerId } } : {}),

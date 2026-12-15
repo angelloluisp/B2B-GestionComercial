@@ -55,6 +55,14 @@ export interface ISalesRepository {
   updateInvoice(saleId: string, data: InvoiceUpdate): Promise<any>;
   findSaleById(id: string): Promise<any>;
   findAllSales(sellerId?: string): Promise<any[]>;
+  findSalesPage(
+    q: { page: number; pageSize: number; search?: string },
+    sellerId?: string,
+  ): Promise<{ items: any[]; total: number }>;
+  salesSummary(
+    sellerId?: string,
+    withMargin?: boolean,
+  ): Promise<{ activeCount: number; totalAmount: number; invoicesCount: number; margin: number | null }>;
   cancelSale(
     saleId: string,
     cancelledById: string,

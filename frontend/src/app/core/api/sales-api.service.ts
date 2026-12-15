@@ -1,6 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
+import type { Page } from '../models/page.model';
 import type {
   Sale,
   CreateSalePayload,
@@ -9,6 +10,10 @@ import type {
   CreditVoucher,
 } from '../models/sale.model';
 import { environment } from '../../../environments/environment.development';
+
+export interface SalesSummary {
+  activeCount: number; totalAmount: number; invoicesCount: number; margin: number | null;
+}
 
 @Injectable({
   providedIn: 'root',
@@ -21,6 +26,16 @@ export class SalesApiService {
     return this.http.post<Sale>(this.baseUrl, payload, {
       headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {},
     });
+  }
+
+  page(q: { page: number; pageSize: number; search?: string }): Observable<Page<Sale>> {
+    let params = new HttpParams().set('page', q.page).set('pageSize', q.pageSize);
+    if (q.search?.trim()) params = params.set('search', q.search.trim());
+    return this.http.get<Page<Sale>>(`${this.baseUrl}/page`, { params });
+  }
+
+  summary(): Observable<SalesSummary> {
+    return this.http.get<SalesSummary>(`${this.baseUrl}/summary`);
   }
 
   getAll(): Observable<Sale[]> {

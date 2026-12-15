@@ -1,5 +1,6 @@
 // backend/src/modules/proformas/infrastructure/repositories/prisma-proforma.repository.ts
 import { Injectable } from '@nestjs/common';
+import type { ProformaStatus } from '@prisma/client';
 import { PrismaService } from '../../../../core/prisma/prisma.service.js';
 import type {
     IProformaRepository,
@@ -47,6 +48,53 @@ export class PrismaProformaRepository implements IProformaRepository {
             include: this.defaultIncludes,
         });
         return result as unknown as ProformaWithDetails | null;
+    }
+
+    async findPage(
+        q: { page: number; pageSize: number; search?: string; status?: ProformaStatus; tier3?: boolean },
+        sellerId?: string,
+    ): Promise<{ items: ProformaWithDetails[]; total: number }> {
+        const search = q.search?.trim();
+        const where: Prisma.ProformaWhereInput = {
+            ...(sellerId && { sellerId }),
+            ...(q.status && { status: q.status }),
+            ...(q.tier3 && { details: { some: { priceTier: 3 } } }),
+            ...(search && {
+                OR: [
+                    { code: { contains: search, mode: 'insensitive' } },
+                    { customer: { name: { contains: search, mode: 'insensitive' } } },
+                    { customer: { documentNumber: { contains: search } } },
+                ],
+            }),
+        };
+        const [items, total] = await this.prisma.$transaction([
+            this.prisma.proforma.findMany({
+                where,
+                include: { customer: true, seller: { select: { id: true, email: true, role: true } }, details: { include: { product: true } } },
+                orderBy: { createdAt: 'desc' },
+                skip: (q.page - 1) * q.pageSize,
+                take: q.pageSize,
+            }),
+            this.prisma.proforma.count({ where }),
+        ]);
+        return { items: items as unknown as ProformaWithDetails[], total };
+    }
+
+    /** Conteos y monto sobre TODAS las proformas del alcance del usuario */
+    async summary(sellerId?: string) {
+        const where: Prisma.ProformaWhereInput = sellerId ? { sellerId } : {};
+        const [groups, sum] = await Promise.all([
+            this.prisma.proforma.groupBy({ by: ['status'], where, _count: { _all: true } }),
+            this.prisma.proforma.aggregate({ where, _sum: { totalAmount: true } }),
+        ]);
+        const by = Object.fromEntries(groups.map((g) => [g.status, g._count._all])) as Record<string, number>;
+        return {
+            total: groups.reduce((a, g) => a + g._count._all, 0),
+            approved: by['APPROVED'] ?? 0,
+            pendingApproval: by['PENDING_APPROVAL'] ?? 0,
+            rejected: by['REJECTED'] ?? 0,
+            totalAmount: Number(sum._sum.totalAmount ?? 0),
+        };
     }
 
     async findAll(filters: SearchProformaFilters): Promise<ProformaWithDetails[]> {

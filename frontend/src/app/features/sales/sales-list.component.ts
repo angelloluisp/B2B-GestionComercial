@@ -2,6 +2,7 @@ import { AuthService } from '../../core/services/auth.service';
 import {
   Component,
   OnInit,
+  DestroyRef,
   inject,
   signal,
   computed,
@@ -9,8 +10,11 @@ import {
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
-import { SalesApiService } from '../../core/api/sales-api.service';
+import { ActivatedRoute, Router } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subject, debounceTime, distinctUntilChanged, type Subscription } from 'rxjs';
+import { PagerComponent } from '../../shared/pager.component';
+import { SalesApiService, type SalesSummary } from '../../core/api/sales-api.service';
 import { ToastService } from '../../core/services/toast.service';
 import { SkeletonComponent } from '../../shared/skeleton.component';
 import { SalesKpisComponent } from './components/sales-kpis.component';
@@ -32,6 +36,7 @@ type SalesTab = 'SALES' | 'RETURNS' | 'VOUCHERS';
   imports: [
     CommonModule,
     SkeletonComponent,
+    PagerComponent,
     FormsModule,
     SalesKpisComponent,
     SalesTableComponent,
@@ -85,10 +90,10 @@ type SalesTab = 'SALES' | 'RETURNS' | 'VOUCHERS';
         <app-skeleton variant="kpis" />
       } @else {
       <app-sales-kpis
-        [totalSales]="totalAmountSum()"
-        [salesCount]="activeSalesCount()"
-        [invoicesCount]="invoicesCount()"
-        [averageMargin]="grossMargin()"
+        [totalSales]="summary().totalAmount"
+        [salesCount]="summary().activeCount"
+        [invoicesCount]="summary().invoicesCount"
+        [averageMargin]="summary().margin ?? 0"
         [showMargin]="canSeeCosts()"
       />
       }
@@ -114,7 +119,7 @@ type SalesTab = 'SALES' | 'RETURNS' | 'VOUCHERS';
                 : 'bg-slate-100 text-slate-500'
             "
           >
-            {{ sales().length }}
+            {{ total() }}
           </span>
         </button>
 
@@ -166,15 +171,38 @@ type SalesTab = 'SALES' | 'RETURNS' | 'VOUCHERS';
       </div>
 
       <!-- TAB 1: VENTAS -->
-      @if (activeTab() === 'SALES' && loading()) {
-        <app-skeleton variant="table" [rows]="8" />
-      } @else if (activeTab() === 'SALES') {
-        <app-sales-table
-          [sales]="sales()"
-          (viewAudit)="selectedSaleForAudit.set($event)"
-          (requestReturn)="openReturnModal($event)"
-          (requestCancel)="openCancelModal($event)"
-        />
+      @if (activeTab() === 'SALES') {
+        <div class="bg-white p-3 rounded-2xl border border-slate-200 shadow-2xs">
+          <input
+            type="text"
+            [ngModel]="searchQuery()"
+            (ngModelChange)="onSearch($event)"
+            placeholder="Buscar por código de venta, comprobante, cliente o documento…"
+            class="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          />
+        </div>
+        @if (loading() && sales().length === 0) {
+          <app-skeleton variant="table" [rows]="8" />
+        } @else {
+          <div class="transition-opacity" [class.opacity-50]="loading()" [class.pointer-events-none]="loading()">
+            <app-sales-table
+              [sales]="sales()"
+              (viewAudit)="selectedSaleForAudit.set($event)"
+              (requestReturn)="openReturnModal($event)"
+              (requestCancel)="openCancelModal($event)"
+            />
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+            <app-pager
+              [page]="currentPage()"
+              [pageSize]="pageSize()"
+              [total]="total()"
+              label="ventas"
+              (pageChange)="goToPage($event)"
+              (sizeChange)="changePageSize($event)"
+            />
+          </div>
+        }
       }
 
       <!-- TAB 2: HISTORIAL DE DEVOLUCIONES Y GARANTÍAS -->
@@ -404,6 +432,8 @@ export class SalesListComponent implements OnInit {
   private readonly authService = inject(AuthService);
   private readonly toast = inject(ToastService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly destroyRef = inject(DestroyRef);
 
   activeTab = signal<SalesTab>('SALES');
   sales = signal<Sale[]>([]);
@@ -420,58 +450,68 @@ export class SalesListComponent implements OnInit {
   cancelReason = '';
   isCancelling = signal(false);
 
-  private isSaleCancelled(sale: Sale): boolean {
-    return sale.invoice?.status === 'ANULLED' || !!sale.notes?.includes('[ANULADA]');
+  summary = signal<SalesSummary>({ activeCount: 0, totalAmount: 0, invoicesCount: 0, margin: null });
+  total = signal(0);
+  searchQuery = signal('');
+  currentPage = signal(1);
+  pageSize = signal(10);
+  private readonly search$ = new Subject<string>();
+  private request: Subscription | null = null;
+
+  constructor() {
+    // La página y la búsqueda viven en la URL: al volver con "atrás" se conserva la vista
+    const q = this.route.snapshot.queryParamMap;
+    this.currentPage.set(Math.max(1, Number(q.get('page')) || 1));
+    this.pageSize.set([10, 25, 50].includes(Number(q.get('size'))) ? Number(q.get('size')) : 10);
+    this.searchQuery.set(q.get('q') ?? '');
+    this.search$.pipe(debounceTime(300), distinctUntilChanged(), takeUntilDestroyed(this.destroyRef)).subscribe((v) => {
+      this.searchQuery.set(v);
+      this.currentPage.set(1);
+      this.loadPage();
+    });
   }
-
-  totalAmountSum = computed(() => {
-    return this.sales()
-      .filter((s) => !this.isSaleCancelled(s))
-      .reduce((acc, s) => acc + Number(s.totalAmount), 0);
-  });
-
-  activeSalesCount = computed(() => {
-    return this.sales().filter((s) => !this.isSaleCancelled(s)).length;
-  });
-
-  invoicesCount = computed(() => {
-    return this.sales().filter(
-      (s) =>
-        !this.isSaleCancelled(s) &&
-        !!s.invoice &&
-        s.invoice.type !== 'NOTA_VENTA',
-    ).length;
-  });
-
-  grossMargin = computed(() => {
-    const activeSales = this.sales().filter((s) => !this.isSaleCancelled(s));
-    if (activeSales.length === 0) return 0;
-
-    let totalRevenue = 0;
-    let totalCost = 0;
-
-    for (const sale of activeSales) {
-      totalRevenue += Number(sale.subtotal);
-      for (const item of sale.details || []) {
-        totalCost += Number(item.costPrice || 0) * item.quantity;
-      }
-    }
-
-    if (totalRevenue === 0) return 0;
-    const margin = ((totalRevenue - totalCost) / totalRevenue) * 100;
-    return Number(margin.toFixed(1));
-  });
 
   ngOnInit(): void {
     this.loadAllData();
   }
 
-  loadAllData(): void {
-    this.salesApi.getAll().subscribe({
-      next: (data) => { this.sales.set(data ?? []); this.loading.set(false); },
-      // el interceptor avisa; no se borra lo ya cargado
-      error: () => this.loading.set(false),
+  onSearch(v: string): void { this.searchQuery.set(v); this.search$.next(v); }
+  goToPage(p: number): void { this.currentPage.set(p); this.loadPage(); }
+  changePageSize(n: number): void { this.pageSize.set(n); this.currentPage.set(1); this.loadPage(); }
+
+  private loadPage(): void {
+    this.loading.set(true);
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      replaceUrl: true,
+      queryParams: {
+        page: this.currentPage() > 1 ? this.currentPage() : null,
+        size: this.pageSize() !== 10 ? this.pageSize() : null,
+        q: this.searchQuery() || null,
+      },
     });
+    this.request?.unsubscribe();
+    this.request = this.salesApi
+      .page({ page: this.currentPage(), pageSize: this.pageSize(), search: this.searchQuery() })
+      .subscribe({
+        next: (res) => {
+          const last = Math.max(1, Math.ceil(res.total / this.pageSize()));
+          if (res.items.length === 0 && this.currentPage() > last) {
+            this.currentPage.set(last);
+            return this.loadPage();
+          }
+          this.sales.set(res.items);
+          this.total.set(res.total);
+          this.loading.set(false);
+        },
+        // el interceptor avisa; no se borra lo ya cargado
+        error: () => this.loading.set(false),
+      });
+  }
+
+  loadAllData(): void {
+    this.loadPage();
+    this.salesApi.summary().subscribe({ next: (s) => this.summary.set(s), error: () => undefined });
 
     this.salesApi.getReturnsHistory().subscribe({
       next: (data) => this.returnsHistory.set(data ?? []),

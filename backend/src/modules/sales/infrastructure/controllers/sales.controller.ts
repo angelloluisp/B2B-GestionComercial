@@ -21,6 +21,7 @@ import { RolesGuard } from '../../../auth/infrastructure/guards/roles.guard.js';
 import { Roles } from '../../../auth/infrastructure/decorators/roles.decorator.js';
 import { Role } from '@prisma/client';
 import { isUUID } from 'class-validator';
+import { PageQueryDto } from '../../../../core/pagination/page-query.dto.js';
 
 interface AuthenticatedRequest {
   user?: {
@@ -74,6 +75,19 @@ export class SalesController {
   @Roles(Role.ADMIN, Role.MANAGER, Role.SELLER)
   findAll(@Req() req: AuthenticatedRequest) {
     return this.salesService.getAllSales(this.ownerScope(req));
+  }
+
+  /** Página de ventas (con búsqueda en el servidor). Va antes de ':id' */
+  @Get('page')
+  @Roles(Role.ADMIN, Role.MANAGER, Role.SELLER)
+  findPage(@Query() query: PageQueryDto, @Req() req: AuthenticatedRequest) {
+    return this.salesService.getSalesPage(query, this.ownerScope(req));
+  }
+
+  @Get('summary')
+  @Roles(Role.ADMIN, Role.MANAGER, Role.SELLER)
+  summary(@Req() req: AuthenticatedRequest) {
+    return this.salesService.getSalesSummary(this.ownerScope(req), req.user?.role !== Role.SELLER);
   }
 
   @Get('returns/history')

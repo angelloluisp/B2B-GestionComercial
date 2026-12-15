@@ -1,4 +1,14 @@
 // backend/src/modules/proformas/infrastructure/controllers/proforma.controller.ts
+import { IsEnum, IsIn, IsOptional } from 'class-validator';
+import { PageQueryDto } from '../../../../core/pagination/page-query.dto.js';
+
+class ProformaPageQueryDto extends PageQueryDto {
+    @IsOptional() @IsEnum(ProformaStatus)
+    status?: ProformaStatus;
+
+    @IsOptional() @IsIn(['true', 'false'])
+    tier3?: string;
+}
 import { Controller, Post, Body, Get, Query, Param, Patch, UseGuards, ParseUUIDPipe, ParseEnumPipe, NotFoundException, Req, Res } from '@nestjs/common';
 import { ProformaService } from '../../application/services/proformas.service.js';
 import { CreateProformaDto } from '../../application/dtos/create-proforma.dto.js';
@@ -64,6 +74,22 @@ export class ProformaController {
             sellerId: this.ownerScope(req.user) ?? sellerId,
             status,
         });
+    }
+
+    /** Página de proformas con búsqueda y filtros en el servidor. Va antes de ':id' */
+    @Get('page')
+    @Roles(Role.ADMIN, Role.MANAGER, Role.SELLER, Role.WAREHOUSE)
+    findPage(
+        @Req() req: RequestWithUser,
+        @Query() query: ProformaPageQueryDto,
+    ) {
+        return this.proformaService.findPage({ ...query, tier3: query.tier3 === 'true' }, this.ownerScope(req.user));
+    }
+
+    @Get('summary')
+    @Roles(Role.ADMIN, Role.MANAGER, Role.SELLER, Role.WAREHOUSE)
+    summary(@Req() req: RequestWithUser) {
+        return this.proformaService.summary(this.ownerScope(req.user));
     }
 
     @Get(':id')

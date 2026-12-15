@@ -1,4 +1,5 @@
 // backend/src/modules/proformas/application/services/proformas.service.ts
+import { toPage } from '../../../../core/pagination/page.js';
 import {
   Injectable,
   Inject,
@@ -127,6 +128,18 @@ export class ProformaService {
       throw new NotFoundException('Proforma no encontrada');
     }
     return proforma;
+  }
+
+  async findPage(
+    q: { page: number; pageSize: number; search?: string; status?: ProformaStatus; tier3?: boolean },
+    sellerId?: string,
+  ) {
+    const { items, total } = await this.proformaRepository.findPage(q, sellerId);
+    return toPage(items, total, q);
+  }
+
+  summary(sellerId?: string) {
+    return this.proformaRepository.summary(sellerId);
   }
 
   async findAll(
