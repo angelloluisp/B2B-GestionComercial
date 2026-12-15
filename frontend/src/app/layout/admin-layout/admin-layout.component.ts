@@ -15,6 +15,7 @@ import { AuthService } from '../../core/services/auth.service';
 import { ProformasService } from '../../core/services/proformas.service';
 import { ToastService } from '../../core/services/toast.service';
 import { WebQuotesApiService } from '../../core/api/web-quotes-api.service';
+import { FeaturesService } from '../../core/api/features-api.service';
 
 @Component({
   selector: 'app-admin-layout',
@@ -401,6 +402,29 @@ import { WebQuotesApiService } from '../../core/api/web-quotes-api.service';
                   </div>
                 </a>
 
+                @if (showBulkImport()) {
+                  <a
+                    routerLink="/bulk-import"
+                    (click)="onNavigate()"
+                    routerLinkActive="!bg-[#064e3b] !text-white shadow-xs active-item"
+                    class="flex items-center justify-between px-3 py-2 rounded-lg text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 transition-all text-xs font-medium group"
+                  >
+                    <div class="flex items-center gap-3 min-w-0">
+                      <svg
+                        class="w-4 h-4 text-slate-400 group-hover:text-slate-600 group-[.active-item]:text-emerald-300 shrink-0"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.8"
+                      >
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M16 8l-4-4-4 4M12 4v12"></path>
+                      </svg>
+                      @if (sidebarExpanded() || mobileMenuOpen()) {
+                        <span class="truncate">Carga masiva</span>
+                      }
+                    </div>
+                  </a>
+                }
                 <a
                   routerLink="/web-quotes"
                   (click)="onNavigate()"
@@ -680,6 +704,7 @@ export class AdminLayoutComponent implements OnInit {
   private readonly proformasService = inject(ProformasService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly webQuotesApi = inject(WebQuotesApiService);
+  private readonly features = inject(FeaturesService);
   public readonly toastService = inject(ToastService);
 
   public sidebarExpanded = signal(true);
@@ -687,6 +712,11 @@ export class AdminLayoutComponent implements OnInit {
 
   public pendingApprovalsCount = this.proformasService.pendingApprovalsCount;
   public webQuoteCount = this.webQuotesApi.unreadCount;
+  /** Herramienta temporal: la enciende el servidor con FEATURE_BULK_PRODUCT_IMPORT=true */
+  public showBulkImport = computed(() => {
+    const role = this.currentUser()?.role;
+    return (role === 'ADMIN' || role === 'MANAGER') && this.features.flags().bulkProductImport;
+  });
   public currentUser = this.authService.currentUser;
   public modules = this.authService.authorizedModules;
 
@@ -753,12 +783,14 @@ export class AdminLayoutComponent implements OnInit {
     if (url.includes('/customers')) return 'Clientes';
     if (url.includes('/prospects')) return 'Prospectos de Talleres';
     if (url.includes('/web-quotes')) return 'Cotizaciones Web';
+    if (url.includes('/bulk-import')) return 'Carga Masiva de Productos';
     if (url.includes('/approvals')) return 'Aprobaciones (T3)';
     if (url.includes('/users')) return 'Usuarios';
     return 'Panel';
   }
 
   ngOnInit(): void {
+    void this.features.load();
     // Campana de cotizaciones web: se consulta al entrar y cada 30 s
     if (['ADMIN', 'MANAGER', 'SELLER'].includes(this.currentUser()?.role ?? '')) {
       this.webQuotesApi.refreshUnread();

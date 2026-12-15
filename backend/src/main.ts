@@ -1,4 +1,5 @@
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import helmet from 'helmet';
 import { AppModule } from './app.module.js';
@@ -7,7 +8,10 @@ async function bootstrap() {
   const logger = new Logger('Bootstrap');
   const isProduction = process.env['NODE_ENV'] === 'production';
 
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+
+  // Los lotes de la carga masiva superan el límite por defecto de 100 kb
+  app.useBodyParser('json', { limit: '1mb' });
 
   app.use(helmet());
 

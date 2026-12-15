@@ -3,6 +3,7 @@ import { AdminLayoutComponent } from './layout/admin-layout/admin-layout.compone
 import { authGuard } from './core/guards/auth.guard';
 import { roleGuard } from './core/guards/role.guard';
 import { guestGuard } from './core/guards/guest.guard';
+import { featureGuard } from './core/guards/feature.guard';
 import { AuthService } from './core/services/auth.service';
 import { homePathFor } from './core/auth/home-path';
 import { inject } from '@angular/core';
@@ -122,6 +123,14 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/catalog/catalog-list.component').then((m) => m.CatalogListComponent),
         title: 'Catálogo e Inventario | Sistema de Repuestos',
+      },
+      {
+        path: 'bulk-import',
+        canActivate: [roleGuard, featureGuard('bulkProductImport')],
+        data: { roles: ['ADMIN', 'MANAGER'] },
+        loadComponent: () =>
+          import('./features/bulk-import/bulk-import.component').then((m) => m.BulkImportComponent),
+        title: 'Carga Masiva de Productos | Sistema de Repuestos',
       },
       {
         path: 'customers',

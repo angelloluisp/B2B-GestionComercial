@@ -19,6 +19,7 @@ import { PromotionsModule } from './modules/promotions/promotions.module.js';
 import { ProspectsModule } from './modules/prospects/prospects.module.js';
 import { PricingModule } from './core/pricing/pricing.module.js';
 import { DashboardModule } from './modules/dashboard/dashboard.module.js';
+import { FeaturesController } from './core/features/features.controller.js';
 import { WebQuotesModule } from './modules/web-quotes/web-quotes.module.js';
 
 @Module({
@@ -48,7 +49,7 @@ import { WebQuotesModule } from './modules/web-quotes/web-quotes.module.js';
     DashboardModule,
     WebQuotesModule,
   ],
-  controllers: [HealthController],
+  controllers: [HealthController, FeaturesController],
   providers: [
     { provide: APP_INTERCEPTOR, useClass: HideCostInterceptor },
     { provide: APP_FILTER, useClass: PrismaExceptionFilter },
