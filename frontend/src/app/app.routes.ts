@@ -9,6 +9,20 @@ import { inject } from '@angular/core';
 
 export const routes: Routes = [
   {
+    path: '',
+    pathMatch: 'full',
+    loadComponent: () =>
+      import('./features/landing/landing.component').then((m) => m.LandingComponent),
+    title: 'Sistema de Repuestos Lincoln | Cotiza tus repuestos',
+  },
+  ...(['terminos', 'privacidad', 'cookies'] as const).map((doc) => ({
+    path: doc,
+    data: { doc },
+    loadComponent: () =>
+      import('./features/legal/legal-page.component').then((m) => m.LegalPageComponent),
+    title: `${{ terminos: 'Términos y Condiciones', privacidad: 'Política de Privacidad', cookies: 'Cookies' }[doc]} | Sistema de Repuestos Lincoln`,
+  })),
+  {
     path: 'login',
     canActivate: [guestGuard],
     loadComponent: () =>
@@ -126,6 +140,16 @@ export const routes: Routes = [
             (m) => m.ProspectsListComponent,
           ),
         title: 'Prospectos de Talleres | Sistema de Repuestos',
+      },
+      {
+        path: 'web-quotes',
+        canActivate: [roleGuard],
+        data: { roles: ['ADMIN', 'MANAGER', 'SELLER'] },
+        loadComponent: () =>
+          import('./features/web-quotes/web-quotes-list.component').then(
+            (m) => m.WebQuotesListComponent,
+          ),
+        title: 'Cotizaciones Web | Sistema de Repuestos',
       },
       {
         path: 'approvals',

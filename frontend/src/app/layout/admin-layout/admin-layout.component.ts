@@ -9,11 +9,12 @@ import {
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterOutlet, RouterLink, RouterLinkActive, Router, NavigationEnd } from '@angular/router';
-import { filter } from 'rxjs';
+import { filter, interval } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AuthService } from '../../core/services/auth.service';
 import { ProformasService } from '../../core/services/proformas.service';
 import { ToastService } from '../../core/services/toast.service';
+import { WebQuotesApiService } from '../../core/api/web-quotes-api.service';
 
 @Component({
   selector: 'app-admin-layout',
@@ -400,6 +401,35 @@ import { ToastService } from '../../core/services/toast.service';
                   </div>
                 </a>
 
+                <a
+                  routerLink="/web-quotes"
+                  (click)="onNavigate()"
+                  routerLinkActive="!bg-[#064e3b] !text-white shadow-xs active-item"
+                  class="flex items-center justify-between px-3 py-2 rounded-lg text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 transition-all text-xs font-medium group"
+                >
+                  <div class="flex items-center gap-3 min-w-0">
+                    <svg
+                      class="w-4 h-4 text-slate-400 group-hover:text-slate-600 group-[.active-item]:text-emerald-300 shrink-0"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.8"
+                    >
+                      <path
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        d="M21 12a9 9 0 11-18 0 9 9 0 0118 0zM3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 010 18M12 3a14 14 0 000 18"
+                      ></path>
+                    </svg>
+                    @if (sidebarExpanded() || mobileMenuOpen()) {
+                      <span class="truncate">Cotizaciones Web</span>
+                    }
+                  </div>
+                  @if ((sidebarExpanded() || mobileMenuOpen()) && webQuoteCount() > 0) {
+                    <span class="bg-rose-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full">{{ webQuoteCount() }}</span>
+                  }
+                </a>
+
                 <div
                   class="flex items-center gap-3 px-3 py-2 rounded-lg text-slate-400 text-xs cursor-default"
                 >
@@ -576,6 +606,21 @@ import { ToastService } from '../../core/services/toast.service';
 
           <!-- Lado Derecho: TC + Rol + Salir -->
           <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+            <!-- Campana: cotizaciones nuevas desde la landing -->
+            <a
+              routerLink="/web-quotes"
+              class="relative p-2 rounded-lg text-slate-500 hover:text-emerald-800 hover:bg-emerald-50 transition-colors"
+              [title]="webQuoteCount() > 0 ? webQuoteCount() + ' cotizaciones web nuevas' : 'Cotizaciones web'"
+              aria-label="Cotizaciones web nuevas"
+            >
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 01-3.4 0" />
+              </svg>
+              @if (webQuoteCount() > 0) {
+                <span class="absolute -top-0.5 -right-0.5 min-w-4.5 h-4.5 px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center">{{ webQuoteCount() > 99 ? '99+' : webQuoteCount() }}</span>
+              }
+            </a>
+
             <div
               class="hidden xl:flex items-center gap-2 border border-slate-200 rounded-lg px-2.5 py-1 bg-slate-50 text-[11px]"
             >
@@ -634,12 +679,14 @@ export class AdminLayoutComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly proformasService = inject(ProformasService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly webQuotesApi = inject(WebQuotesApiService);
   public readonly toastService = inject(ToastService);
 
   public sidebarExpanded = signal(true);
   public mobileMenuOpen = signal(false);
 
   public pendingApprovalsCount = this.proformasService.pendingApprovalsCount;
+  public webQuoteCount = this.webQuotesApi.unreadCount;
   public currentUser = this.authService.currentUser;
   public modules = this.authService.authorizedModules;
 
@@ -705,12 +752,21 @@ export class AdminLayoutComponent implements OnInit {
     if (url.includes('/catalog')) return 'Catálogo e Inventario';
     if (url.includes('/customers')) return 'Clientes';
     if (url.includes('/prospects')) return 'Prospectos de Talleres';
+    if (url.includes('/web-quotes')) return 'Cotizaciones Web';
     if (url.includes('/approvals')) return 'Aprobaciones (T3)';
     if (url.includes('/users')) return 'Usuarios';
     return 'Panel';
   }
 
   ngOnInit(): void {
+    // Campana de cotizaciones web: se consulta al entrar y cada 30 s
+    if (['ADMIN', 'MANAGER', 'SELLER'].includes(this.currentUser()?.role ?? '')) {
+      this.webQuotesApi.refreshUnread();
+      interval(30_000)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe(() => this.webQuotesApi.refreshUnread());
+    }
+
     if (this.canViewApprovals()) {
       this.proformasService.refreshPendingCount();
 

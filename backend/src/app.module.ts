@@ -19,6 +19,7 @@ import { PromotionsModule } from './modules/promotions/promotions.module.js';
 import { ProspectsModule } from './modules/prospects/prospects.module.js';
 import { PricingModule } from './core/pricing/pricing.module.js';
 import { DashboardModule } from './modules/dashboard/dashboard.module.js';
+import { WebQuotesModule } from './modules/web-quotes/web-quotes.module.js';
 
 @Module({
   imports: [
@@ -45,6 +46,7 @@ import { DashboardModule } from './modules/dashboard/dashboard.module.js';
     PrismaModule,
     PricingModule,
     DashboardModule,
+    WebQuotesModule,
   ],
   controllers: [HealthController],
   providers: [

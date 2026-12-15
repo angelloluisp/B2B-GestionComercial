@@ -121,6 +121,7 @@ model Product {
   isActive     Boolean                @default(true)
   isTaxable    Boolean                @default(true) // <--- SEMÁFORO FISCAL (true: 🟢 Facturable, false: 🔴 Sin Factura)
   saleReturnItems   SaleReturnItem[]
+  webQuoteItems     WebQuoteRequestItem[]
 
   priceTiers    PriceTier[]
   quantityTiers ProductQuantityTier[] // <--- ESCALONES POR VOLUMEN
@@ -473,4 +474,44 @@ model CreditVoucher {
 model SequenceCounter {
   key   String @id @db.VarChar(40)
   value Int
+}
+
+// 7. COTIZACIONES RECIBIDAS DESDE LA LANDING PÚBLICA
+enum WebQuoteStatus {
+  NEW
+  SEEN
+  ATTENDED
+}
+
+model WebQuoteRequest {
+  id          String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  fullName    String               @db.VarChar(150)
+  phone       String               @db.VarChar(20)
+  email       String?              @db.VarChar(180)
+  company     String?              @db.VarChar(180)
+  city        String?              @db.VarChar(120)
+  message     String?              @db.Text
+  status      WebQuoteStatus       @default(NEW)
+  consentAt   DateTime             @db.Timestamptz(6) // Aceptación de la política de privacidad
+  seenAt      DateTime?            @db.Timestamptz(6)
+  createdAt   DateTime             @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime             @updatedAt @db.Timestamptz(6)
+
+  items       WebQuoteRequestItem[]
+
+  @@index([status, createdAt])
+  @@index([createdAt])
+}
+
+model WebQuoteRequestItem {
+  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  requestId   String          @db.Uuid
+  productId   String?         @db.Uuid // Nulo cuando el cliente escribió un producto libre
+  productName String          @db.VarChar(255)
+  quantity    Int
+
+  request     WebQuoteRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  product     Product?        @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([requestId])
 }

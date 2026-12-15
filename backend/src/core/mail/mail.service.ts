@@ -107,4 +107,129 @@ export class MailService {
       throw error;
     }
   }
+
+  // ─── Cotizaciones recibidas desde la landing ──────────────────────────────
+
+  private escapeHtml(value: string): string {
+    return value
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  private async sendBrevo(params: {
+    to: string;
+    subject: string;
+    htmlContent: string;
+  }): Promise<void> {
+    const apiKey = this.getConfig('BREVO_API_KEY');
+    if (!apiKey || apiKey.includes('tu-api-key')) {
+      this.logger.warn(
+        `[BREVO MOCK] BREVO_API_KEY no configurada. Correo simulado: "${params.subject}".`,
+      );
+      return;
+    }
+
+    const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        accept: 'application/json',
+        'api-key': apiKey,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        sender: {
+          name: this.getConfig('MAIL_FROM_NAME', 'Sistema de Repuestos Lincoln'),
+          email: this.getConfig('MAIL_FROM_EMAIL', 'soporte@vortexyolti.com'),
+        },
+        to: [{ email: params.to }],
+        subject: params.subject,
+        htmlContent: params.htmlContent,
+      }),
+    });
+
+    if (!response.ok) {
+      throw new Error(`Brevo respondió ${response.status}: ${await response.text()}`);
+    }
+  }
+
+  /**
+   * Envía la confirmación al cliente (solo si dejó correo) y el aviso interno
+   * a la empresa (si WEB_QUOTES_NOTIFY_EMAIL está configurado).
+   * Cada envío es independiente: si uno falla, el otro igual se intenta.
+   */
+  async sendWebQuoteEmails(quote: {
+    fullName: string;
+    phone: string;
+    email: string | null;
+    company: string | null;
+    city: string | null;
+    message: string | null;
+    items: { productName: string; quantity: number }[];
+  }): Promise<void> {
+    const e = (v: string) => this.escapeHtml(v);
+    const rows = quote.items
+      .map(
+        (i) =>
+          `<tr><td style="padding:8px 0;border-bottom:1px solid #f1f5f9;font-size:13px;color:#0f172a;">${e(i.productName)}</td>` +
+          `<td style="padding:8px 0;border-bottom:1px solid #f1f5f9;font-size:13px;color:#0f172a;text-align:right;font-weight:bold;">x ${i.quantity}</td></tr>`,
+      )
+      .join('');
+
+    const wrap = (title: string, body: string) => `<!DOCTYPE html><html><head><meta charset="utf-8"></head>
+      <body style="font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:#f8fafc;margin:0;padding:20px;">
+        <div style="max-width:520px;margin:0 auto;background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:32px;">
+          <div style="font-size:11px;font-family:monospace;font-weight:bold;color:#94a3b8;text-transform:uppercase;letter-spacing:.05em;">Sistema de Repuestos Lincoln</div>
+          <h1 style="font-size:20px;color:#0f172a;margin:8px 0 12px;">${title}</h1>
+          ${body}
+          <div style="margin-top:32px;padding-top:16px;border-top:1px solid #f1f5f9;font-size:11px;color:#94a3b8;text-align:center;">Sistema de Repuestos Lincoln</div>
+        </div></body></html>`;
+
+    const tasks: Promise<void>[] = [];
+
+    if (quote.email) {
+      tasks.push(
+        this.sendBrevo({
+          to: quote.email,
+          subject: 'Recibimos tu solicitud de cotización - Sistema de Repuestos Lincoln',
+          htmlContent: wrap(
+            `¡Gracias, ${e(quote.fullName)}!`,
+            `<p style="font-size:14px;color:#475569;line-height:1.6;">Recibimos tu solicitud de cotización. Un asesor se comunicará contigo muy pronto al <b>${e(quote.phone)}</b>.</p>
+             <p style="font-size:12px;color:#64748b;margin-bottom:4px;">Productos solicitados:</p>
+             <table style="width:100%;border-collapse:collapse;">${rows}</table>
+             <p style="font-size:12px;color:#94a3b8;margin-top:20px;">Si no realizaste esta solicitud, puedes ignorar este correo.</p>`,
+          ),
+        }),
+      );
+    }
+
+    const notify = this.getConfig('WEB_QUOTES_NOTIFY_EMAIL');
+    if (notify) {
+      const line = (label: string, value: string | null) =>
+        value
+          ? `<p style="font-size:13px;color:#475569;margin:4px 0;"><b>${label}:</b> ${e(value)}</p>`
+          : '';
+      tasks.push(
+        this.sendBrevo({
+          to: notify,
+          subject: `Nueva cotización web: ${quote.fullName}`,
+          htmlContent: wrap(
+            'Llegó una cotización por la landing',
+            `${line('Nombre', quote.fullName)}${line('Teléfono', quote.phone)}${line('Correo', quote.email)}${line('Empresa', quote.company)}${line('Distrito', quote.city)}${line('Mensaje', quote.message)}
+             <table style="width:100%;border-collapse:collapse;margin-top:12px;">${rows}</table>
+             <p style="font-size:12px;color:#64748b;margin-top:20px;">Revísala en el módulo <b>Cotizaciones Web</b> del sistema.</p>`,
+          ),
+        }),
+      );
+    }
+
+    const results = await Promise.allSettled(tasks);
+    for (const r of results) {
+      if (r.status === 'rejected') {
+        this.logger.error(`Error enviando correo de cotización web: ${String(r.reason)}`);
+      }
+    }
+  }
 }

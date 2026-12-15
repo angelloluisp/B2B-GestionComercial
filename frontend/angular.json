@@ -53,6 +53,16 @@
               ],
               "outputHashing": "all"
             },
+            "local": {
+              "optimization": false,
+              "sourceMap": true,
+              "fileReplacements": [
+                {
+                  "replace": "src/environments/environment.development.ts",
+                  "with": "src/environments/environment.local.ts"
+                }
+              ]
+            },
             "demo": {
               "optimization": { "scripts": true, "fonts": true, "styles": { "minify": true, "inlineCritical": false } },
               "fileReplacements": [
@@ -91,6 +101,9 @@
             },
             "demo": {
               "buildTarget": "frontend:build:demo"
+            },
+            "local": {
+              "buildTarget": "frontend:build:local"
             },
             "development": {
               "buildTarget": "frontend:build:development"
