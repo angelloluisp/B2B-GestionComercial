@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../core/prisma/prisma.service.js';
+import { recordCostChange, recordStockChange, recordTierChange } from '../../../../core/history/change-recorder.js';
 import { isFeatureEnabled } from '../../../../core/features/feature-flags.js';
 import type { BulkImportDto, BulkProductRowDto } from '../dtos/bulk-import.dto.js';
 
@@ -24,7 +25,7 @@ export interface BulkImportResult {
 export class BulkImportService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async import(dto: BulkImportDto): Promise<BulkImportResult> {
+  async import(dto: BulkImportDto, userId?: string): Promise<BulkImportResult> {
     // Funcionalidad temporal: apagada, el endpoint "no existe"
     if (!isFeatureEnabled('FEATURE_BULK_PRODUCT_IMPORT')) {
       throw new NotFoundException();
@@ -104,7 +105,7 @@ export class BulkImportService {
           const tiers = [row.price1, row.price2, row.price3]
             .map((price, i) => ({ tier: i + 1, price }))
             .filter((t): t is { tier: number; price: number } => t.price != null && t.price > 0);
-          await tx.product.create({
+          const created = await tx.product.create({
             data: {
               internalCode: row.internalCode!.trim(),
               barcode: row.barcode?.trim() || null,
@@ -126,6 +127,12 @@ export class BulkImportService {
               }),
             },
           });
+          const audit = { userId, source: 'BULK_IMPORT' as const };
+          for (const t of tiers) await recordTierChange(tx, created.id, t.tier, null, t.price, audit);
+          if (supplierId && row.stock != null && row.stock > 0) {
+            await recordCostChange(tx, created.id, supplierId, null, row.costPrice!, audit);
+            await recordStockChange(tx, created.id, supplierId, null, row.stock, audit);
+          }
         }
       }, { timeout: 60_000, maxWait: 10_000 });
     }

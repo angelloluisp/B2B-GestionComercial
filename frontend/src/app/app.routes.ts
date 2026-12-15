@@ -133,6 +133,14 @@ export const routes: Routes = [
         title: 'Carga Masiva de Productos | Sistema de Repuestos',
       },
       {
+        path: 'price-history',
+        canActivate: [roleGuard, featureGuard('priceHistory')],
+        data: { roles: ['ADMIN', 'MANAGER', 'SELLER'] },
+        loadComponent: () =>
+          import('./features/price-history/price-history.component').then((m) => m.PriceHistoryComponent),
+        title: 'Historial de Precios | Sistema de Repuestos',
+      },
+      {
         path: 'customers',
         loadComponent: () =>
           import('./features/customers/customers-list.component').then(

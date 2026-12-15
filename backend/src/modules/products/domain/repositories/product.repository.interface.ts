@@ -6,6 +6,8 @@ export interface PriceTierInput {
   price: number;
 }
 
+import type { AuditContext } from '../../../../core/history/change-recorder.js';
+
 export interface SupplierStockInput {
   supplierId: string;
   supplierSku?: string | null;
@@ -14,6 +16,7 @@ export interface SupplierStockInput {
 }
 
 export interface CreateProductData {
+  audit?: AuditContext;
   internalCode: string;
   barcode?: string | null;
   isTaxable?: boolean;
@@ -28,6 +31,7 @@ export interface CreateProductData {
 }
 
 export interface UpdateProductData {
+  audit?: AuditContext;
   internalCode?: string;
   barcode?: string | null;
   isTaxable?: boolean;
@@ -79,6 +83,7 @@ export interface IProductRepository {
   upsertSupplierStock(
     productId: string,
     stockData: SupplierStockInput,
+    audit?: AuditContext,
   ): Promise<ProductEntity>;
 }
 

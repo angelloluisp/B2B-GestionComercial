@@ -20,6 +20,7 @@ import { ProspectsModule } from './modules/prospects/prospects.module.js';
 import { PricingModule } from './core/pricing/pricing.module.js';
 import { DashboardModule } from './modules/dashboard/dashboard.module.js';
 import { FeaturesController } from './core/features/features.controller.js';
+import { PriceHistoryModule } from './modules/price-history/price-history.module.js';
 import { WebQuotesModule } from './modules/web-quotes/web-quotes.module.js';
 
 @Module({
@@ -48,6 +49,7 @@ import { WebQuotesModule } from './modules/web-quotes/web-quotes.module.js';
     PricingModule,
     DashboardModule,
     WebQuotesModule,
+    PriceHistoryModule,
   ],
   controllers: [HealthController, FeaturesController],
   providers: [

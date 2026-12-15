@@ -8,6 +8,7 @@ import {
     Param,
     Query,
     Body,
+    Req,
     UseGuards,
     ParseUUIDPipe,
     HttpCode,
@@ -23,6 +24,10 @@ import { UpdateProductDto } from '../../application/dtos/update-product.dto.js';
 import { SetSupplierStockDto } from '../../application/dtos/set-supplier-stock.dto.js';
 import { SearchProductDto } from '../../application/dtos/search-product.dto.js';
 import { CatalogQueryDto } from '../../application/dtos/catalog-query.dto.js';
+
+/** Id del usuario autenticado, para el historial de cambios */
+const uid = (req: { user?: { userId?: string; id?: string; sub?: string } }) =>
+    req.user?.userId ?? req.user?.id ?? req.user?.sub;
 
 @Controller('products')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -60,8 +65,8 @@ export class ProductController {
     @Post()
     @HttpCode(HttpStatus.CREATED)
     @Roles(Role.ADMIN, Role.MANAGER)
-    async create(@Body() dto: CreateProductDto) {
-        return this.productService.create(dto);
+    async create(@Body() dto: CreateProductDto, @Req() req: { user?: { userId?: string; id?: string; sub?: string } }) {
+        return this.productService.create(dto, uid(req));
     }
 
     @Patch(':id')
@@ -69,8 +74,9 @@ export class ProductController {
     async update(
         @Param('id', new ParseUUIDPipe()) id: string,
         @Body() dto: UpdateProductDto,
+        @Req() req: { user?: { userId?: string; id?: string; sub?: string } },
     ) {
-        return this.productService.update(id, dto);
+        return this.productService.update(id, dto, uid(req));
     }
 
     @Put(':id/stock')
@@ -78,8 +84,9 @@ export class ProductController {
     async setSupplierStock(
         @Param('id', new ParseUUIDPipe()) id: string,
         @Body() dto: SetSupplierStockDto,
+        @Req() req: { user?: { userId?: string; id?: string; sub?: string } },
     ) {
-        return this.productService.setSupplierStock(id, dto);
+        return this.productService.setSupplierStock(id, dto, uid(req));
     }
 
     @Get('by-barcode/:barcode')

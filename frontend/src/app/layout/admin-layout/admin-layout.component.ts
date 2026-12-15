@@ -425,6 +425,30 @@ import { FeaturesService } from '../../core/api/features-api.service';
                     </div>
                   </a>
                 }
+
+                @if (showPriceHistory()) {
+                  <a
+                    routerLink="/price-history"
+                    (click)="onNavigate()"
+                    routerLinkActive="!bg-[#064e3b] !text-white shadow-xs active-item"
+                    class="flex items-center justify-between px-3 py-2 rounded-lg text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 transition-all text-xs font-medium group"
+                  >
+                    <div class="flex items-center gap-3 min-w-0">
+                      <svg
+                        class="w-4 h-4 text-slate-400 group-hover:text-slate-600 group-[.active-item]:text-emerald-300 shrink-0"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.8"
+                      >
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l5-5 4 4 8-9M14 7h6v6"></path>
+                      </svg>
+                      @if (sidebarExpanded() || mobileMenuOpen()) {
+                        <span class="truncate">Historial de precios</span>
+                      }
+                    </div>
+                  </a>
+                }
                 <a
                   routerLink="/web-quotes"
                   (click)="onNavigate()"
@@ -717,6 +741,11 @@ export class AdminLayoutComponent implements OnInit {
     const role = this.currentUser()?.role;
     return (role === 'ADMIN' || role === 'MANAGER') && this.features.flags().bulkProductImport;
   });
+  /** Módulo experimental: lo enciende el servidor con FEATURE_PRICE_HISTORY=true */
+  public showPriceHistory = computed(() => {
+    const role = this.currentUser()?.role;
+    return (role === 'ADMIN' || role === 'MANAGER' || role === 'SELLER') && this.features.flags().priceHistory;
+  });
   public currentUser = this.authService.currentUser;
   public modules = this.authService.authorizedModules;
 
@@ -783,6 +812,7 @@ export class AdminLayoutComponent implements OnInit {
     if (url.includes('/customers')) return 'Clientes';
     if (url.includes('/prospects')) return 'Prospectos de Talleres';
     if (url.includes('/web-quotes')) return 'Cotizaciones Web';
+    if (url.includes('/price-history')) return 'Historial de Precios';
     if (url.includes('/bulk-import')) return 'Carga Masiva de Productos';
     if (url.includes('/approvals')) return 'Aprobaciones (T3)';
     if (url.includes('/users')) return 'Usuarios';

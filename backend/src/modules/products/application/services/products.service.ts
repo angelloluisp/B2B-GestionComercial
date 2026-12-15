@@ -66,7 +66,7 @@ export class ProductService {
     });
   }
 
-  async create(dto: CreateProductDto): Promise<ProductEntity> {
+  async create(dto: CreateProductDto, userId?: string): Promise<ProductEntity> {
     const existing = await this.productRepository.findByInternalCode(
       dto.internalCode,
     );
@@ -99,10 +99,11 @@ export class ProductService {
       isActive: dto.isActive ?? true,
       priceTiers: dto.priceTiers,
       stocks: dto.stocks ?? [],
+      audit: { userId, source: 'INITIAL' },
     });
   }
 
-  async update(id: string, dto: UpdateProductDto): Promise<ProductEntity> {
+  async update(id: string, dto: UpdateProductDto, userId?: string): Promise<ProductEntity> {
     await this.findById(id);
 
     if (dto.internalCode) {
@@ -138,20 +139,26 @@ export class ProductService {
       ...(dto.minStock !== undefined && { minStock: dto.minStock }),
       ...(dto.isActive !== undefined && { isActive: dto.isActive }),
       ...(dto.priceTiers !== undefined && { priceTiers: dto.priceTiers }),
+      audit: { userId, source: 'MANUAL' },
     });
   }
 
   async setSupplierStock(
     id: string,
     dto: SetSupplierStockDto,
+    userId?: string,
   ): Promise<ProductEntity> {
     await this.findById(id);
-    return this.productRepository.upsertSupplierStock(id, {
-      supplierId: dto.supplierId,
-      supplierSku: dto.supplierSku ?? null,
-      stock: dto.stock,
-      costPrice: dto.costPrice,
-    });
+    return this.productRepository.upsertSupplierStock(
+      id,
+      {
+        supplierId: dto.supplierId,
+        supplierSku: dto.supplierSku ?? null,
+        stock: dto.stock,
+        costPrice: dto.costPrice,
+      },
+      { userId, source: 'MANUAL' },
+    );
   }
 
   async findByBarcode(barcode: string): Promise<ProductEntity> {

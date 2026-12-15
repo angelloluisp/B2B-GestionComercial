@@ -1,4 +1,10 @@
 // backend/src/modules/products/infrastructure/repositories/prisma-product.repository.ts
+import {
+  recordCostChange,
+  recordStockChange,
+  recordTierChange,
+  type AuditContext,
+} from '../../../../core/history/change-recorder.js';
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../../core/prisma/prisma.service.js';
 import type {
@@ -250,6 +256,14 @@ export class PrismaProductRepository implements IProductRepository {
         include: PRODUCT_INCLUDE,
       });
 
+      for (const pt of data.priceTiers) {
+        await recordTierChange(tx, created.id, pt.tier, null, pt.price, data.audit);
+      }
+      for (const st of data.stocks ?? []) {
+        await recordCostChange(tx, created.id, st.supplierId, null, st.costPrice, data.audit);
+        await recordStockChange(tx, created.id, st.supplierId, null, st.stock, data.audit);
+      }
+
       return this.mapToEntity(created);
     });
   }
@@ -257,7 +271,12 @@ export class PrismaProductRepository implements IProductRepository {
   async update(id: string, data: UpdateProductData): Promise<ProductEntity> {
     return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       if (data.priceTiers && data.priceTiers.length > 0) {
+        const current = await tx.priceTier.findMany({ where: { productId: id } });
         for (const tierData of data.priceTiers) {
+          const before = current.find((t) => t.tier === tierData.tier);
+          await recordTierChange(
+            tx, id, tierData.tier, before ? Number(before.price) : null, tierData.price, data.audit,
+          );
           await tx.priceTier.upsert({
             where: {
               productId_tier: {
@@ -306,26 +325,38 @@ export class PrismaProductRepository implements IProductRepository {
   async upsertSupplierStock(
     productId: string,
     stockData: SupplierStockInput,
+    audit?: AuditContext,
   ): Promise<ProductEntity> {
-    await this.prisma.supplierProductStock.upsert({
-      where: {
-        productId_supplierId: {
+    await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const before = await tx.supplierProductStock.findUnique({
+        where: { productId_supplierId: { productId, supplierId: stockData.supplierId } },
+      });
+      await recordCostChange(
+        tx, productId, stockData.supplierId, before ? Number(before.costPrice) : null, stockData.costPrice, audit,
+      );
+      await recordStockChange(
+        tx, productId, stockData.supplierId, before ? before.stock : null, stockData.stock, audit,
+      );
+      await tx.supplierProductStock.upsert({
+        where: {
+          productId_supplierId: {
+            productId,
+            supplierId: stockData.supplierId,
+          },
+        },
+        create: {
           productId,
           supplierId: stockData.supplierId,
+          supplierSku: stockData.supplierSku,
+          stock: stockData.stock,
+          costPrice: new Prisma.Decimal(stockData.costPrice),
         },
-      },
-      create: {
-        productId,
-        supplierId: stockData.supplierId,
-        supplierSku: stockData.supplierSku,
-        stock: stockData.stock,
-        costPrice: new Prisma.Decimal(stockData.costPrice),
-      },
-      update: {
-        supplierSku: stockData.supplierSku,
-        stock: stockData.stock,
-        costPrice: new Prisma.Decimal(stockData.costPrice),
-      },
+        update: {
+          supplierSku: stockData.supplierSku,
+          stock: stockData.stock,
+          costPrice: new Prisma.Decimal(stockData.costPrice),
+        },
+      });
     });
 
     const refreshed = await this.findById(productId);

@@ -8,6 +8,9 @@ import { isFeatureEnabled } from './feature-flags.js';
 export class FeaturesController {
   @Get()
   flags() {
-    return { bulkProductImport: isFeatureEnabled('FEATURE_BULK_PRODUCT_IMPORT') };
+    return {
+      bulkProductImport: isFeatureEnabled('FEATURE_BULK_PRODUCT_IMPORT'),
+      priceHistory: isFeatureEnabled('FEATURE_PRICE_HISTORY'),
+    };
   }
 }

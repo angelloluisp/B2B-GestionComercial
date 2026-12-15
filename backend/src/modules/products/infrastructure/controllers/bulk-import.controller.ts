@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, HttpCode, HttpStatus, Post, Req, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { Role } from '@prisma/client';
 import { JwtAuthGuard } from '../../../auth/infrastructure/guards/jwt-auth.guard.js';
@@ -18,7 +18,7 @@ export class BulkImportController {
   @Post()
   @HttpCode(HttpStatus.OK)
   @Roles(Role.ADMIN, Role.MANAGER)
-  run(@Body() dto: BulkImportDto) {
-    return this.service.import(dto);
+  run(@Body() dto: BulkImportDto, @Req() req: { user?: { userId?: string; id?: string; sub?: string } }) {
+    return this.service.import(dto, req.user?.userId ?? req.user?.id ?? req.user?.sub);
   }
 }
