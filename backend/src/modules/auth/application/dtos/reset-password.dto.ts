@@ -1,4 +1,4 @@
-import { IsString, IsNotEmpty, MinLength } from 'class-validator';
+import { IsString, IsNotEmpty, Matches } from 'class-validator';
 
 export class ResetPasswordDto {
     @IsString()
@@ -6,6 +6,6 @@ export class ResetPasswordDto {
     token!: string;
 
     @IsString()
-    @MinLength(6, { message: 'La contraseña debe tener al menos 6 caracteres' })
+    @Matches(/^(?=.*[A-Za-z])(?=.*\d).{10,72}$/, { message: 'La contraseña debe tener entre 10 y 72 caracteres, con al menos una letra y un número' })
     newPassword!: string;
 }

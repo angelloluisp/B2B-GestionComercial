@@ -120,6 +120,40 @@ export class NubefactService implements OnModuleInit {
     }
   }
 
+  /**
+   * Comunicación de baja: anula en NubeFact/SUNAT un comprobante ya emitido.
+   * ok=false significa que NO se pudo dar de baja (el llamador no debe anular la venta).
+   */
+  async anularComprobante(
+    invoiceType: 'BOLETA' | 'FACTURA',
+    series: string,
+    correlative: number,
+    reason: string,
+  ): Promise<{ ok: boolean; message?: string }> {
+    const { apiUrl, apiToken } = this.credentials();
+    if (!apiUrl || !apiToken) return { ok: true }; // simulación: no hay nada que anular
+    try {
+      const { ok, result } = await this.post(apiUrl, apiToken, {
+        operacion: 'generar_anulacion',
+        tipo_de_comprobante: invoiceType === 'FACTURA' ? 1 : 2,
+        serie: series,
+        numero: correlative,
+        motivo: reason.slice(0, 250),
+        codigo_unico: '',
+      });
+      if (!ok || result?.errors) {
+        const message = String(result?.errors ?? 'NubeFact rechazó la anulación');
+        this.logger.error(`[NUBEFACT ANULACION] ${series}-${correlative}: ${message}`);
+        return { ok: false, message };
+      }
+      return { ok: true };
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`[NUBEFACT ANULACION SIN RESPUESTA] ${series}-${correlative}: ${message}`);
+      return { ok: false, message: `Sin respuesta de NubeFact: ${message}` };
+    }
+  }
+
   private credentials() {
     return {
       apiUrl: process.env['NUBEFACT_API_URL']?.trim(),

@@ -40,7 +40,7 @@ import { AuthService } from '../../../core/services/auth.service';
               </div>
               <h2 class="text-lg font-extrabold text-slate-900 tracking-tight mt-0.5">Crear nueva contraseña</h2>
               <p class="text-xs text-slate-500 mt-1">
-                Ingresa una contraseña segura de al menos 6 caracteres para tu cuenta.
+                Ingresa una contraseña segura de al menos 10 caracteres, con letras y números, para tu cuenta.
               </p>
             </div>
 
@@ -65,7 +65,7 @@ import { AuthService } from '../../../core/services/auth.service';
                   [class.border-rose-400]="isFieldInvalid('newPassword')"
                 />
                 @if (isFieldInvalid('newPassword')) {
-                  <p class="text-rose-600 text-[10px] mt-1">Debe tener al menos 6 caracteres.</p>
+                  <p class="text-rose-600 text-[10px] mt-1">Mínimo 10 caracteres, con al menos una letra y un número.</p>
                 }
               </div>
 
@@ -120,7 +120,7 @@ export class ResetPasswordComponent implements OnInit {
   public token = signal<string | null>(null);
 
   public resetForm = this.fb.group({
-    newPassword: ['', [Validators.required, Validators.minLength(6)]],
+    newPassword: ['', [Validators.required, Validators.minLength(10), Validators.maxLength(72), Validators.pattern(/^(?=.*[A-Za-z])(?=.*\d).+$/)]],
     confirmPassword: ['', [Validators.required]]
   }, { validators: this.passwordMatchValidator });
 

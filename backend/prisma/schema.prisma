@@ -529,6 +529,9 @@ enum ChangeSource {
   MANUAL // Edición desde el catálogo
   BULK_IMPORT // Carga masiva
   DEMO // Datos de muestra
+  SALE // Descuento de stock por una venta
+  SALE_CANCEL // Reposición por anulación de venta
+  RETURN // Reposición por devolución
 }
 
 enum PriceHistoryKind {

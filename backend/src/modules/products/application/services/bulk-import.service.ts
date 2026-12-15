@@ -65,6 +65,9 @@ export class BulkImportService {
       if (!row.category?.trim()) problems.push('falta la categoría');
       if (row.price1 == null || row.price1 <= 0) problems.push('falta el precio 1 (mayor a 0)');
       if (row.minStock != null && !Number.isInteger(row.minStock)) problems.push('el stock mínimo debe ser entero');
+      const ladder = [row.price1, row.price2, row.price3].filter((p): p is number => p != null && p > 0);
+      if (ladder.some((p, i) => i > 0 && p > ladder[i - 1] + 0.005)) problems.push('los precios deben ir de mayor a menor (precio 1 ≥ 2 ≥ 3)');
+      if ([row.price2, row.price3, row.costPrice].some((p) => p != null && p < 0)) problems.push('hay precios negativos');
 
       const hasStock = row.stock != null && row.stock > 0;
       let supplierId: string | undefined;

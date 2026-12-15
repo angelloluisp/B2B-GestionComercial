@@ -19,6 +19,7 @@ const COLORS: Record<string, string> = { t1: '#059669', t2: '#2563eb', t3: '#d97
 const COST_COLORS = ['#7c3aed', '#db2777', '#0891b2', '#64748b'];
 const SOURCES: Record<string, string> = {
   INITIAL: 'Registro inicial', MANUAL: 'Edición manual', BULK_IMPORT: 'Carga masiva', DEMO: 'Datos de muestra',
+  SALE: 'Venta', SALE_CANCEL: 'Anulación de venta', RETURN: 'Devolución',
 };
 
 const W = 720, H = 280, PL = 52, PR = 16, PT = 14, PB = 32;

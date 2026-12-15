@@ -1,5 +1,5 @@
 // backend/src/modules/proformas/infrastructure/repositories/prisma-proforma.repository.ts
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import type { ProformaStatus } from '@prisma/client';
 import { PrismaService } from '../../../../core/prisma/prisma.service.js';
 import type {
@@ -149,6 +149,15 @@ export class PrismaProformaRepository implements IProformaRepository {
 
     async changeStatus(id: string, data: ChangeStatusData): Promise<ProformaWithDetails> {
         return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+            if (data.expectedFrom) {
+                const claimed = await tx.proforma.updateMany({
+                    where: { id, status: { in: data.expectedFrom } },
+                    data: { status: data.status },
+                });
+                if (claimed.count !== 1) {
+                    throw new ConflictException('La proforma cambió de estado mientras se procesaba. Actualice e intente de nuevo.');
+                }
+            }
             const proforma = await tx.proforma.update({
                 where: { id },
                 data: {

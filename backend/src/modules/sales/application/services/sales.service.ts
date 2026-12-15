@@ -613,6 +613,51 @@ export class SalesService {
   }
 
   async cancelSale(saleId: string, userId: string, reason: string) {
+    const sale = await this.salesRepo.findSaleById(saleId);
+    if (sale.notes?.includes('[ANULADA]')) {
+      throw new BadRequestException('Esta venta ya se encuentra anulada.');
+    }
+    if ((await this.prisma.saleReturn.count({ where: { saleId } })) > 0) {
+      throw new ConflictException('La venta tiene devoluciones registradas; no se puede anular.');
+    }
+    await this.voidFiscalDocument(sale, reason);
     return this.salesRepo.cancelSale(saleId, userId, reason);
+  }
+
+  /**
+   * Un comprobante aceptado por SUNAT sigue siendo válido aunque la venta se anule aquí:
+   * primero se da de baja en NubeFact y solo si eso funciona se anula la venta.
+   */
+  private async voidFiscalDocument(sale: any, reason: string) {
+    const invoice = sale.invoice;
+    if (!invoice || invoice.type === 'NOTA_VENTA' || invoice.status === 'ANULLED') return;
+    if (!this.nubefactService.isConfigured()) return;
+    if (String(invoice.externalId ?? '').startsWith('DEMO-')) return; // comprobante simulado
+
+    let accepted = invoice.status === 'ACCEPTED';
+    if (invoice.status === 'PENDING_TRANSMISSION') {
+      // Puede haber llegado a NubeFact aunque aquí figure pendiente
+      const found = await this.nubefactService.consultComprobante(invoice.type, invoice.series, invoice.correlative);
+      if (found?.status === 'PENDING_TRANSMISSION' && found.errorMessage?.startsWith('No se pudo consultar')) {
+        throw new ConflictException('No se pudo verificar el comprobante en NubeFact. Intente de nuevo en unos minutos.');
+      }
+      if (found?.status === 'PENDING_TRANSMISSION') {
+        throw new ConflictException('El comprobante aún está en trámite con SUNAT. Espere su respuesta para anularlo.');
+      }
+      accepted = found?.status === 'ACCEPTED';
+    }
+    if (!accepted) return; // rechazado o inexistente en NubeFact: no hay nada que dar de baja
+
+    const result = await this.nubefactService.anularComprobante(
+      invoice.type,
+      invoice.series,
+      invoice.correlative,
+      reason,
+    );
+    if (!result.ok) {
+      throw new ConflictException(
+        `No se pudo dar de baja ${invoice.fullCode} en NubeFact: ${result.message}. La venta no fue anulada.`,
+      );
+    }
   }
 }

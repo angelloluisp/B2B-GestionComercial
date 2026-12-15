@@ -212,6 +212,7 @@ describe('ProformaService', () => {
         {
           status: ProformaStatus.APPROVED,
           changedById: 'manager-uuid',
+          expectedFrom: [ProformaStatus.PENDING_APPROVAL],
           reason: 'Aprobación gerencial de Precio 3',
         },
       );
@@ -259,6 +260,7 @@ describe('ProformaService', () => {
         {
           status: ProformaStatus.REJECTED,
           changedById: 'manager-uuid',
+          expectedFrom: [ProformaStatus.PENDING_APPROVAL],
           reason: 'Margen insuficiente',
         },
       );

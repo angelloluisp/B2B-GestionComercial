@@ -43,6 +43,8 @@ export interface ChangeStatusData {
     status: ProformaStatus;
     changedById: string;
     reason?: string;
+    /** Estados desde los que se permite el cambio; evita pisar una conversión o aprobación simultánea */
+    expectedFrom?: ProformaStatus[];
 }
 
 export interface SearchProformaFilters {

@@ -1,4 +1,4 @@
-import { IsBoolean, IsEmail, IsEnum, IsOptional, IsString, MinLength } from 'class-validator';
+import { IsBoolean, IsEmail, IsEnum, IsOptional, IsString, Matches } from 'class-validator';
 import { Role } from '@prisma/client';
 
 export class UpdateUserDto {
@@ -11,7 +11,7 @@ export class UpdateUserDto {
     name?: string;
 
     @IsString()
-    @MinLength(6)
+    @Matches(/^(?=.*[A-Za-z])(?=.*\d).{10,72}$/, { message: 'La contraseña debe tener entre 10 y 72 caracteres, con al menos una letra y un número' })
     @IsOptional()
     password?: string;
 

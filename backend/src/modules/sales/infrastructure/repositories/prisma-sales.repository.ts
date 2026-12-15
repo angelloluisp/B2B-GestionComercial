@@ -11,6 +11,7 @@ import {
   InvoiceUpdate,
 } from '../../domain/repositories/sales.repository.interface.js';
 import { Prisma } from '@prisma/client';
+import { historyEnabled, recordStockChange } from '../../../../core/history/change-recorder.js';
 import {
   nextSequence,
   formatCode,
@@ -41,7 +42,7 @@ export class PrismaSalesRepository implements ISalesRepository {
           .flatMap((sale) => sale.items)
           .sort((a, b) => a.productId.localeCompare(b.productId));
         for (const item of items) {
-          await this.takeStock(tx, item);
+          await this.takeStock(tx, item, sales[0].sellerId);
         }
 
         // 2. Crear ventas y comprobantes con correlativos atómicos
@@ -172,6 +173,7 @@ export class PrismaSalesRepository implements ISalesRepository {
   private async takeStock(
     tx: Prisma.TransactionClient,
     item: CreateSaleData['items'][number],
+    userId?: string,
   ) {
     const records = await tx.supplierProductStock.findMany({
       where: { productId: item.productId },
@@ -202,6 +204,17 @@ export class PrismaSalesRepository implements ISalesRepository {
       if (count === 1) {
         item.supplierId = record.supplierId;
         item.costPrice = Number(record.costPrice);
+        if (historyEnabled()) {
+          // Se lee el valor real tras el descuento: es exacto aunque haya ventas simultáneas
+          const after = await tx.supplierProductStock.findUniqueOrThrow({
+            where: { id: record.id },
+            select: { stock: true },
+          });
+          await recordStockChange(tx, item.productId, record.supplierId, after.stock + item.quantity, after.stock, {
+            userId,
+            source: 'SALE',
+          });
+        }
         return;
       }
     }
@@ -369,6 +382,18 @@ export class PrismaSalesRepository implements ISalesRepository {
             },
             data: { stock: { increment: item.quantity } },
           });
+          if (historyEnabled()) {
+            const after = await tx.supplierProductStock.findFirst({
+              where: { productId: item.productId, supplierId: item.supplierId },
+              select: { stock: true },
+            });
+            if (after) {
+              await recordStockChange(tx, item.productId, item.supplierId, after.stock - item.quantity, after.stock, {
+                userId: cancelledById,
+                source: 'SALE_CANCEL',
+              });
+            }
+          }
         }
       }
 

@@ -25,6 +25,9 @@ describe('SalesService', () => {
   };
 
   beforeEach(() => {
+    // Las series no deben depender del .env de quien ejecuta las pruebas
+    delete process.env["NUBEFACT_SERIE_BOLETA"];
+    delete process.env["NUBEFACT_SERIE_FACTURA"];
     repository = {
       findCustomerById: vi.fn(),
       createSales: vi.fn(),
@@ -325,5 +328,47 @@ describe('SalesService', () => {
         'seller-uuid',
       ),
     ).rejects.toThrow('La cantidad supera la aprobada');
+  });
+
+  describe('anulación y baja del comprobante', () => {
+    const accepted = (extra: object = {}) => ({
+      id: 's1', notes: null,
+      invoice: { type: 'BOLETA', series: 'B001', correlative: 5, fullCode: 'B001-0000005', status: 'ACCEPTED', externalId: 'B001-0000005', ...extra },
+    });
+    const wire = (invoiceSale: object, nf: object) => {
+      vi.mocked(repository.findSaleById!).mockResolvedValue(invoiceSale as never);
+      vi.mocked(repository.cancelSale!).mockResolvedValue({ ok: true } as never);
+      (prisma as any).saleReturn = { count: vi.fn().mockResolvedValue(0) };
+      return new SalesService(repository as ISalesRepository, prisma as any, nf as any);
+    };
+
+    it('da de baja en NubeFact antes de anular una venta con comprobante aceptado', async () => {
+      const nf = { isConfigured: () => true, anularComprobante: vi.fn().mockResolvedValue({ ok: true }) };
+      await wire(accepted(), nf).cancelSale('s1', 'u1', 'error');
+      expect(nf.anularComprobante).toHaveBeenCalledWith('BOLETA', 'B001', 5, 'error');
+      expect(repository.cancelSale).toHaveBeenCalled();
+    });
+
+    it('si la baja falla, la venta NO se anula', async () => {
+      const nf = { isConfigured: () => true, anularComprobante: vi.fn().mockResolvedValue({ ok: false, message: 'caído' }) };
+      await expect(wire(accepted(), nf).cancelSale('s1', 'u1', 'x')).rejects.toThrow(/no fue anulada/);
+      expect(repository.cancelSale).not.toHaveBeenCalled();
+    });
+
+    it('un comprobante simulado (DEMO-) o una nota de venta no pasan por NubeFact', async () => {
+      const nf = { isConfigured: () => true, anularComprobante: vi.fn() };
+      await wire(accepted({ externalId: 'DEMO-B001-0000005' }), nf).cancelSale('s1', 'u1', 'x');
+      await wire(accepted({ type: 'NOTA_VENTA' }), nf).cancelSale('s1', 'u1', 'x');
+      expect(nf.anularComprobante).not.toHaveBeenCalled();
+    });
+
+    it('no anula una venta con devoluciones ni ya anulada', async () => {
+      const nf = { isConfigured: () => true, anularComprobante: vi.fn() };
+      const svc = wire(accepted(), nf);
+      (prisma as any).saleReturn.count.mockResolvedValue(1);
+      await expect(svc.cancelSale('s1', 'u1', 'x')).rejects.toThrow(/devoluciones/);
+      await expect(wire({ ...accepted(), notes: '[ANULADA] ya' }, nf).cancelSale('s1', 'u1', 'x')).rejects.toThrow(/ya se encuentra anulada/);
+      expect(nf.anularComprobante).not.toHaveBeenCalled();
+    });
   });
 });

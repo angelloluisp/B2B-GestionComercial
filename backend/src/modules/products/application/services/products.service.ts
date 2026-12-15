@@ -4,6 +4,7 @@ import {
   Inject,
   NotFoundException,
   ConflictException,
+  BadRequestException,
 } from '@nestjs/common';
 import {
   PRODUCT_REPOSITORY_TOKEN,
@@ -67,6 +68,7 @@ export class ProductService {
   }
 
   async create(dto: CreateProductDto, userId?: string): Promise<ProductEntity> {
+    this.assertValidTiers(dto.priceTiers);
     const existing = await this.productRepository.findByInternalCode(
       dto.internalCode,
     );
@@ -103,8 +105,23 @@ export class ProductService {
     });
   }
 
+  /** Los precios van de mayor a menor (Precio 1 ≥ Precio 2 ≥ Precio 3) y no se repite un nivel */
+  private assertValidTiers(tiers: { tier: number; price: number }[], current: { tier: number; price: unknown }[] = []) {
+    if (new Set(tiers.map((t) => t.tier)).size !== tiers.length) {
+      throw new BadRequestException('Un nivel de precio está repetido.');
+    }
+    const merged = new Map<number, number>(current.map((t) => [t.tier, Number(t.price)]));
+    for (const t of tiers) merged.set(t.tier, t.price);
+    const p1 = merged.get(1), p2 = merged.get(2), p3 = merged.get(3);
+    const pairs: [number | undefined, number | undefined][] = [[p1, p2], [p2, p3], [p1, p3]];
+    if (pairs.some(([hi, lo]) => hi !== undefined && lo !== undefined && lo > hi + 0.005)) {
+      throw new BadRequestException('Los precios deben ir de mayor a menor: Precio 1 ≥ Precio 2 ≥ Precio 3.');
+    }
+  }
+
   async update(id: string, dto: UpdateProductDto, userId?: string): Promise<ProductEntity> {
-    await this.findById(id);
+    const existing = await this.findById(id);
+    if (dto.priceTiers) this.assertValidTiers(dto.priceTiers, existing.priceTiers ?? []);
 
     if (dto.internalCode) {
       const duplicate = await this.productRepository.findByInternalCode(

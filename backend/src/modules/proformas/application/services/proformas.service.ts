@@ -92,9 +92,16 @@ export class ProformaService {
       );
     }
 
+    if (new Date(proforma.expiresAt) < new Date()) {
+      throw new BadRequestException(
+        'La proforma está vencida (vigencia de 48 horas); no puede aprobarse.',
+      );
+    }
+
     return this.proformaRepository.changeStatus(id, {
       status: ProformaStatus.APPROVED,
       changedById: managerId,
+      expectedFrom: [ProformaStatus.PENDING_APPROVAL],
       reason: 'Aprobación gerencial de Precio 3',
     });
   }
@@ -118,6 +125,7 @@ export class ProformaService {
     return this.proformaRepository.changeStatus(id, {
       status: ProformaStatus.REJECTED,
       changedById: managerId,
+      expectedFrom: [ProformaStatus.PENDING_APPROVAL],
       reason: reason || 'Operación descartada por desistimiento en mostrador.',
     });
   }
@@ -213,6 +221,7 @@ export class ProformaService {
     return this.proformaRepository.changeStatus(id, {
       status: ProformaStatus.REJECTED,
       changedById: userId,
+      expectedFrom: [ProformaStatus.PENDING, ProformaStatus.PENDING_APPROVAL, ProformaStatus.APPROVED],
       reason:
         reason || 'Operación descartada por desistimiento del cliente en caja.',
     });

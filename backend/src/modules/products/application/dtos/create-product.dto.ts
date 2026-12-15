@@ -13,12 +13,14 @@ import {
   IsNumber,
   IsUUID,
   MaxLength,
+  Max,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class PriceTierItemDto {
   @IsInt()
   @Min(1)
+  @Max(3)
   tier!: number;
 
   @IsNumber({ maxDecimalPlaces: 2 })

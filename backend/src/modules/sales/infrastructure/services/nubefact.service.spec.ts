@@ -104,4 +104,25 @@ describe('NubefactService', () => {
     // 02:00 UTC del 11 todavía es 10 en Lima
     expect(limaDate(new Date('2026-12-11T02:00:00Z'))).toBe('10-12-2026');
   });
+
+  it('da de baja el comprobante con la operación generar_anulacion', async () => {
+    const fetchMock = withCredentials({ aceptada_por_sunat: true });
+    const r = await new NubefactService().anularComprobante('FACTURA', 'F001', 12, 'Error de digitación');
+    expect(r.ok).toBe(true);
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body).toMatchObject({ operacion: 'generar_anulacion', tipo_de_comprobante: 1, serie: 'F001', numero: 12, motivo: 'Error de digitación' });
+  });
+
+  it('si NubeFact rechaza o no responde la baja, informa ok=false', async () => {
+    withCredentials({ errors: 'documento no existe', codigo: 24 });
+    expect((await new NubefactService().anularComprobante('BOLETA', 'B001', 1, 'x')).ok).toBe(false);
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('timeout')));
+    expect((await new NubefactService().anularComprobante('BOLETA', 'B001', 1, 'x')).ok).toBe(false);
+  });
+
+  it('sin credenciales (simulación) no hay nada que dar de baja', async () => {
+    vi.stubEnv('NUBEFACT_API_URL', '');
+    vi.stubEnv('NUBEFACT_API_TOKEN', '');
+    expect((await new NubefactService().anularComprobante('BOLETA', 'B001', 1, 'x')).ok).toBe(true);
+  });
 });

@@ -9,6 +9,7 @@ import {
   Min,
   Max,
   IsInt,
+  MaxLength,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 
@@ -46,6 +47,7 @@ export class PaymentItemDto {
 
   @IsString()
   @IsOptional()
+  @MaxLength(50)
   operationCode?: string;
 }
 
@@ -86,10 +88,12 @@ export class CreateSaleDto {
 
   @IsString()
   @IsOptional()
+  @MaxLength(30)
   voucherCode?: string;
 
   @IsString()
   @IsOptional()
+  @MaxLength(500)
   notes?: string;
 
   @IsArray()

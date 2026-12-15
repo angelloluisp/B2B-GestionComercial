@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../../../core/prisma/prisma.service.js';
 import { Prisma, ReturnCondition } from '@prisma/client';
+import { historyEnabled, recordStockChange } from '../../../../core/history/change-recorder.js';
 import type { CreateSaleReturnDto } from '../dtos/create-sale-return.dto.js';
 import {
   nextSequence,
@@ -202,6 +203,18 @@ export class SaleReturnsService {
             },
             data: { stock: { increment: reqItem.quantity } },
           });
+          if (historyEnabled()) {
+            const after = await tx.supplierProductStock.findFirst({
+              where: { productId: reqItem.productId, supplierId: reqItem.supplierId },
+              select: { stock: true },
+            });
+            if (after) {
+              await recordStockChange(tx, reqItem.productId, reqItem.supplierId, after.stock - reqItem.quantity, after.stock, {
+                userId,
+                source: 'RETURN',
+              });
+            }
+          }
         } else {
           await tx.supplierProductStock.updateMany({
             where: {
