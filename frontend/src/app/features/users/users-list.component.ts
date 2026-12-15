@@ -7,10 +7,12 @@ import { UsersFiltersComponent } from './components/users-filters.component';
 import { UsersTableComponent } from './components/users-table.component';
 import { UserModalComponent, type UserFormData } from './components/user-modal.component';
 
+import { SkeletonComponent } from '../../shared/skeleton.component';
 @Component({
   selector: 'app-users-list',
   standalone: true,
   imports: [
+    SkeletonComponent,
     CommonModule,
     UsersKpisComponent,
     UsersFiltersComponent,
@@ -67,11 +69,15 @@ import { UserModalComponent, type UserFormData } from './components/user-modal.c
         (roleChange)="selectedRole.set($event)" />
 
       <!-- TABLA / CARDS RESPONSIVE -->
+      @if (isLoading() && users().length === 0) {
+        <app-skeleton variant="table" [rows]="6" />
+      } @else {
       <app-users-table 
         [users]="filteredUsers()" 
         [isLoading]="isLoading()" 
         (edit)="openEditModal($event)" 
         (toggleStatus)="toggleUserStatus($event)" />
+      }
 
       <!-- MODAL FORM -->
       @if (isModalOpen()) {

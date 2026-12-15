@@ -21,10 +21,11 @@ import type {
   ConvertProspectPayload,
 } from '../../core/models/prospect.model';
 
+import { SkeletonComponent } from '../../shared/skeleton.component';
 @Component({
   selector: 'app-prospects-list',
   standalone: true,
-  imports: [CommonModule, FormsModule, ProspectModalComponent, ProspectConvertModalComponent],
+  imports: [CommonModule, FormsModule, SkeletonComponent, ProspectModalComponent, ProspectConvertModalComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="space-y-4 sm:space-y-5 font-sans w-full pb-12">
@@ -81,8 +82,12 @@ import type {
         </span>
       </div>
 
+      @if (isLoading() && prospects().length === 0) {
+        <app-skeleton variant="table" [rows]="6" />
+      }
+
       <!-- MÓVIL (< md): Cards -->
-      <div class="block md:hidden space-y-2.5">
+      <div class="md:hidden space-y-2.5" [class.hidden]="isLoading() && prospects().length === 0" [class.block]="!(isLoading() && prospects().length === 0)">
         @for (p of prospects(); track p.id) {
           <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs space-y-2.5">
             <div class="flex items-start justify-between gap-2">
@@ -149,6 +154,7 @@ import type {
       <!-- DESKTOP (>= md): Tabla formal -->
       <div
         class="hidden md:block bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden"
+        [class.md:hidden]="isLoading() && prospects().length === 0"
       >
         <div class="overflow-x-auto w-full">
           <table class="w-full text-left text-xs border-collapse">

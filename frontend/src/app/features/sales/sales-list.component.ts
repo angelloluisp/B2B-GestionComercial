@@ -12,6 +12,7 @@ import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { SalesApiService } from '../../core/api/sales-api.service';
 import { ToastService } from '../../core/services/toast.service';
+import { SkeletonComponent } from '../../shared/skeleton.component';
 import { SalesKpisComponent } from './components/sales-kpis.component';
 import { SalesTableComponent } from './components/sales-table.component';
 import { SalesAuditDrawerComponent } from './components/sales-audit-drawer.component';
@@ -30,6 +31,7 @@ type SalesTab = 'SALES' | 'RETURNS' | 'VOUCHERS';
   standalone: true,
   imports: [
     CommonModule,
+    SkeletonComponent,
     FormsModule,
     SalesKpisComponent,
     SalesTableComponent,
@@ -79,6 +81,9 @@ type SalesTab = 'SALES' | 'RETURNS' | 'VOUCHERS';
       </div>
 
       <!-- KPIS -->
+      @if (loading()) {
+        <app-skeleton variant="kpis" />
+      } @else {
       <app-sales-kpis
         [totalSales]="totalAmountSum()"
         [salesCount]="activeSalesCount()"
@@ -86,6 +91,7 @@ type SalesTab = 'SALES' | 'RETURNS' | 'VOUCHERS';
         [averageMargin]="grossMargin()"
         [showMargin]="canSeeCosts()"
       />
+      }
 
       <!-- PESTAÑAS DE NAVEGACIÓN -->
       <div class="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
@@ -160,7 +166,9 @@ type SalesTab = 'SALES' | 'RETURNS' | 'VOUCHERS';
       </div>
 
       <!-- TAB 1: VENTAS -->
-      @if (activeTab() === 'SALES') {
+      @if (activeTab() === 'SALES' && loading()) {
+        <app-skeleton variant="table" [rows]="8" />
+      } @else if (activeTab() === 'SALES') {
         <app-sales-table
           [sales]="sales()"
           (viewAudit)="selectedSaleForAudit.set($event)"
@@ -399,6 +407,7 @@ export class SalesListComponent implements OnInit {
 
   activeTab = signal<SalesTab>('SALES');
   sales = signal<Sale[]>([]);
+  loading = signal(true);
   returnsHistory = signal<SaleReturn[]>([]);
   activeVouchers = signal<CreditVoucher[]>([]);
 
@@ -459,9 +468,9 @@ export class SalesListComponent implements OnInit {
 
   loadAllData(): void {
     this.salesApi.getAll().subscribe({
-      next: (data) => this.sales.set(data ?? []),
+      next: (data) => { this.sales.set(data ?? []); this.loading.set(false); },
       // el interceptor avisa; no se borra lo ya cargado
-      error: () => undefined,
+      error: () => this.loading.set(false),
     });
 
     this.salesApi.getReturnsHistory().subscribe({

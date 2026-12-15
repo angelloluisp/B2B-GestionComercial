@@ -29,10 +29,11 @@ const STATUS_CLASS: Record<WebQuoteStatus, string> = {
   ATTENDED: 'bg-emerald-50 text-emerald-800 border-emerald-200',
 };
 
+import { SkeletonComponent } from '../../shared/skeleton.component';
 @Component({
   selector: 'app-web-quotes-list',
   standalone: true,
-  imports: [FormsModule, DatePipe],
+  imports: [FormsModule, DatePipe, SkeletonComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="space-y-4 sm:space-y-5 font-sans w-full pb-12">
@@ -80,7 +81,11 @@ const STATUS_CLASS: Record<WebQuoteStatus, string> = {
       </div>
 
       <!-- TABLA -->
-      <div class="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+      @if (loading() && rows().length === 0) {
+        <app-skeleton variant="table" [rows]="8" />
+      }
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden transition-opacity"
+           [class.hidden]="loading() && rows().length === 0" [class.opacity-60]="loading() && rows().length > 0">
         <div class="overflow-x-auto">
           <table class="w-full text-left text-xs">
             <thead class="bg-slate-50 text-[10px] font-mono uppercase tracking-wider text-slate-400">

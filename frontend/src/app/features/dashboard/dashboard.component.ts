@@ -19,10 +19,11 @@ import type {
 import { BusinessSummaryComponent } from './components/business-summary.component';
 import { InventorySummaryComponent } from './components/inventory-summary.component';
 
+import { SkeletonComponent } from '../../shared/skeleton.component';
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [BusinessSummaryComponent, InventorySummaryComponent],
+  imports: [SkeletonComponent, BusinessSummaryComponent, InventorySummaryComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="space-y-4 font-sans">
@@ -76,10 +77,13 @@ import { InventorySummaryComponent } from './components/inventory-summary.compon
       }
 
       @if (isLoading() && !inventory()) {
-        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3" aria-hidden="true">
-          @for (item of [1, 2, 3, 4]; track item) {
-            <div class="h-24 rounded-2xl bg-slate-100 animate-pulse"></div>
-          }
+        <div class="space-y-4">
+          <app-skeleton variant="kpis" />
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div class="lg:col-span-2"><app-skeleton variant="chart" /></div>
+            <app-skeleton variant="chart" />
+          </div>
+          <app-skeleton variant="table" [rows]="4" />
         </div>
       }
     </div>

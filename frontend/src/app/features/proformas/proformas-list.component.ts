@@ -5,6 +5,7 @@ import { ToastService } from '../../core/services/toast.service';
 import { ProformasHeaderComponent } from './components/proformas-header.component';
 import { ProformasKpisComponent } from './components/proformas-kpis.component';
 import { ProformasFiltersComponent, type StatusTab } from './components/proformas-filters.component';
+import { SkeletonComponent } from '../../shared/skeleton.component';
 import { ProformasTableComponent } from './components/proformas-table.component';
 import { ProformasPaginationComponent } from './components/proformas-pagination.component';
 import type { Proforma } from '../../core/models/proforma.model';
@@ -13,6 +14,7 @@ import type { Proforma } from '../../core/models/proforma.model';
   selector: 'app-proformas-list',
   standalone: true,
   imports: [
+    SkeletonComponent,
     CommonModule,
     ProformasHeaderComponent,
     ProformasKpisComponent,
@@ -40,11 +42,15 @@ import type { Proforma } from '../../core/models/proforma.model';
         (tier3Toggle)="onTier3Toggle($event)" />
 
       <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        @if (loading()) {
+          <app-skeleton variant="table" [rows]="6" />
+        } @else {
         <app-proformas-table 
           [proformas]="paginatedProformas()" 
           [downloadingId]="downloadingId()" 
           (downloadPdf)="onDownloadPdf($event)" 
           (facturar)="onFacturar($event)" />
+        }
 
         <app-proformas-pagination 
           [currentPage]="currentPage()" 
@@ -63,6 +69,7 @@ export class ProformasListComponent implements OnInit {
   private readonly toast = inject(ToastService);
 
   proformas = signal<Proforma[]>([]);
+  loading = signal(true);
   searchQuery = signal('');
   selectedStatus = signal('ALL');
   onlyTier3 = signal(false);
@@ -113,8 +120,8 @@ export class ProformasListComponent implements OnInit {
 
   loadProformas(): void {
     this.api.getAll().subscribe({
-      next: (res) => this.proformas.set(res || []),
-      error: () => this.toast.show('Error al cargar proformas', 'error')
+      next: (res) => { this.proformas.set(res || []); this.loading.set(false); },
+      error: () => { this.loading.set(false); this.toast.show('Error al cargar proformas', 'error'); }
     });
   }
 

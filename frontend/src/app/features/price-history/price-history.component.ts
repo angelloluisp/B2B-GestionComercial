@@ -12,6 +12,7 @@ import {
   type PriceHistoryResult,
   type StockChange,
 } from '../../core/api/price-history-api.service';
+import { SkeletonComponent } from '../../shared/skeleton.component';
 import type { Product } from '../../core/models/product.model';
 
 const COLORS: Record<string, string> = { t1: '#059669', t2: '#2563eb', t3: '#d97706' };
@@ -25,7 +26,7 @@ const W = 720, H = 280, PL = 52, PR = 16, PT = 14, PB = 32;
 @Component({
   selector: 'app-price-history',
   standalone: true,
-  imports: [FormsModule, DatePipe, DecimalPipe],
+  imports: [FormsModule, DatePipe, DecimalPipe, SkeletonComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="space-y-4 max-w-5xl">
@@ -54,7 +55,11 @@ const W = 720, H = 280, PL = 52, PR = 16, PT = 14, PB = 32;
         </div>
       }
       @if (loading()) {
-        <div class="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-500">Cargando historial…</div>
+        <div class="space-y-4">
+          <app-skeleton variant="kpis" />
+          <app-skeleton variant="chart" />
+          <app-skeleton variant="table" [rows]="4" />
+        </div>
       }
       @if (error()) {
         <div class="bg-red-50 border border-red-200 text-red-700 rounded-xl p-3 text-sm">{{ error() }}</div>

@@ -68,7 +68,7 @@ export class ProformasService {
     }
 
     refreshPendingCount(): void {
-        this.getProformas('PENDING_APPROVAL').subscribe({
+        this.http.get<ProformaDto[]>(`${this.API_URL}?status=PENDING_APPROVAL`, { headers: { 'X-Silent': '1' } }).subscribe({
             next: (data) => this.pendingApprovalsCount.set(data.length),
             error: () => this.pendingApprovalsCount.set(0)
         });

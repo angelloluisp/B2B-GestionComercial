@@ -51,7 +51,7 @@ export class WebQuotesApiService {
 
   refreshUnread(): void {
     this.http
-      .get<{ count: number }>(`${this.baseUrl}/web-quotes/unread-count`)
+      .get<{ count: number }>(`${this.baseUrl}/web-quotes/unread-count`, { headers: { 'X-Silent': '1' } })
       .pipe(tap((r) => this.unreadCount.set(r.count)))
       .subscribe({ error: () => undefined });
   }

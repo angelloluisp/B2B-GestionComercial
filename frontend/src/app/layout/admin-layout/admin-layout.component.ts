@@ -8,6 +8,7 @@ import {
   DestroyRef,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { TopProgressComponent } from '../../shared/top-progress.component';
 import { RouterOutlet, RouterLink, RouterLinkActive, Router, NavigationEnd } from '@angular/router';
 import { filter, interval } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -20,7 +21,7 @@ import { FeaturesService } from '../../core/api/features-api.service';
 @Component({
   selector: 'app-admin-layout',
   standalone: true,
-  imports: [CommonModule, RouterOutlet, RouterLink, RouterLinkActive],
+  imports: [CommonModule, TopProgressComponent, RouterOutlet, RouterLink, RouterLinkActive],
   template: `
     <div class="min-h-screen bg-slate-100/70 flex text-slate-800 font-sans antialiased relative">
       <!-- BACKDROP MÓVIL (Solo cuando el menú está abierto en pantallas pequeñas) -->
@@ -693,6 +694,7 @@ import { FeaturesService } from '../../core/api/features-api.service';
         </header>
 
         <!-- CONTENIDO VINCULADO AL ROUTER -->
+        <app-top-progress />
         <main class="flex-1 p-3 sm:p-5 overflow-y-auto w-full min-w-0">
           <router-outlet />
         </main>

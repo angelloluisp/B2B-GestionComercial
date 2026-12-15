@@ -11,10 +11,12 @@ import { CustomerModalComponent } from './components/customer-modal.component';
 import { CustomerDeleteModalComponent } from './components/customer-delete-modal.component';
 import type { Customer, CreateCustomerPayload } from '../../core/models/customer.model';
 
+import { SkeletonComponent } from '../../shared/skeleton.component';
 @Component({
   selector: 'app-customers-list',
   standalone: true,
   imports: [
+    SkeletonComponent,
     CommonModule,
     CustomersFilterComponent,
     CustomersTableComponent,
@@ -59,12 +61,16 @@ import type { Customer, CreateCustomerPayload } from '../../core/models/customer
         (searchChange)="onSearchChange($event)" />
 
       <!-- Tabla / Cards Adaptables -->
+      @if (isLoading() && customers().length === 0) {
+        <app-skeleton variant="table" [rows]="7" />
+      } @else {
       <app-customers-table 
         [customers]="customers()" 
         [isLoading]="isLoading()" 
         [canDelete]="canDelete()" 
         (edit)="openModal($event)" 
         (delete)="customerToDelete.set($event)" />
+      }
 
       <!-- Modal Crear / Editar -->
       @if (showModal()) {
