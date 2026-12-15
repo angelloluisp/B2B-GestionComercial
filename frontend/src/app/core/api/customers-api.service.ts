@@ -2,6 +2,7 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable, tap } from 'rxjs';
+import type { Page } from '../models/page.model';
 import type { Customer, CreateCustomerPayload } from '../models/customer.model';
 import { environment } from '../../../environments/environment.development';
 
@@ -14,6 +15,12 @@ export class CustomersApiService {
 
     readonly selectedCustomer = signal<Customer | null>(null);
     readonly isSearching = signal<boolean>(false);
+
+    page(q: { page: number; pageSize: number; search?: string }): Observable<Page<Customer>> {
+        let params = new HttpParams().set('page', q.page).set('pageSize', q.pageSize);
+        if (q.search?.trim()) params = params.set('search', q.search.trim());
+        return this.http.get<Page<Customer>>(`${this.baseUrl}/page`, { params });
+    }
 
     search(query: string = '', limit = 10): Observable<Customer[]> {
         this.isSearching.set(true);

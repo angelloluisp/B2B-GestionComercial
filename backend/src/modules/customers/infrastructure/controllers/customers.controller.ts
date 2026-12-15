@@ -17,6 +17,7 @@ import { JwtAuthGuard } from '../../../auth/infrastructure/guards/jwt-auth.guard
 import { RolesGuard } from '../../../auth/infrastructure/guards/roles.guard.js';
 import { Roles } from '../../../auth/infrastructure/decorators/roles.decorator.js';
 import { Role } from '@prisma/client';
+import { PageQueryDto } from '../../../../core/pagination/page-query.dto.js';
 import { CustomerService } from '../../application/services/customers.service.js';
 import { CreateCustomerDto } from '../../application/dtos/create-customer.dto.js';
 import { UpdateCustomerDto } from '../../application/dtos/update-customer.dto.js';
@@ -31,6 +32,12 @@ export class CustomerController {
   async search(@Query('query') query: string, @Query('limit') limit?: string) {
     const parsedLimit = limit ? parseInt(limit, 10) : 10;
     return this.customerService.search(query ?? '', parsedLimit);
+  }
+
+  @Get('page')
+  @Roles(Role.ADMIN, Role.MANAGER, Role.SELLER)
+  async findPage(@Query() query: PageQueryDto) {
+    return this.customerService.findPage(query);
   }
 
   @Get('by-document/:documentNumber')

@@ -1,3 +1,4 @@
+import { type PageParams, toPage } from '../../../../core/pagination/page.js';
 import {
   Injectable,
   NotFoundException,
@@ -36,6 +37,32 @@ export class ProspectsService {
       },
       orderBy: [{ convertedAt: 'asc' }, { createdAt: 'desc' }],
     });
+  }
+
+  async findPage(q: PageParams) {
+    const search = q.search?.trim();
+    const where = search
+      ? {
+          OR: [
+            { firstName: { contains: search, mode: 'insensitive' as const } },
+            { lastName: { contains: search, mode: 'insensitive' as const } },
+            { phone: { contains: search, mode: 'insensitive' as const } },
+            { workshopName: { contains: search, mode: 'insensitive' as const } },
+            { location: { contains: search, mode: 'insensitive' as const } },
+          ],
+        }
+      : undefined;
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.workshopProspect.findMany({
+        where,
+        include: { createdBy: { select: { id: true, email: true } } },
+        orderBy: [{ convertedAt: 'asc' }, { createdAt: 'desc' }],
+        skip: (q.page - 1) * q.pageSize,
+        take: q.pageSize,
+      }),
+      this.prisma.workshopProspect.count({ where }),
+    ]);
+    return toPage(items, total, q);
   }
 
   async create(dto: CreateProspectDto, userId: string) {

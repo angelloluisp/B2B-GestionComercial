@@ -21,11 +21,13 @@ import type {
   ConvertProspectPayload,
 } from '../../core/models/prospect.model';
 
+import { ActivatedRoute, Router } from '@angular/router';
+import { PagerComponent } from '../../shared/pager.component';
 import { SkeletonComponent } from '../../shared/skeleton.component';
 @Component({
   selector: 'app-prospects-list',
   standalone: true,
-  imports: [CommonModule, FormsModule, SkeletonComponent, ProspectModalComponent, ProspectConvertModalComponent],
+  imports: [CommonModule, FormsModule, SkeletonComponent, PagerComponent, ProspectModalComponent, ProspectConvertModalComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="space-y-4 sm:space-y-5 font-sans w-full pb-12">
@@ -78,7 +80,7 @@ import { SkeletonComponent } from '../../shared/skeleton.component';
           <span class="absolute left-2.5 top-2 text-slate-400 text-xs">🔍</span>
         </div>
         <span class="text-[11px] text-slate-500 font-mono self-end sm:self-auto">
-          {{ isLoading() ? 'Consultando...' : prospects().length + ' prospectos registrados' }}
+          {{ isLoading() ? 'Consultando...' : total() + ' prospectos registrados' }}
         </span>
       </div>
 
@@ -248,6 +250,11 @@ import { SkeletonComponent } from '../../shared/skeleton.component';
         </div>
       </div>
 
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+        <app-pager [page]="currentPage()" [pageSize]="pageSize()" [total]="total()" label="prospectos"
+          (pageChange)="goToPage($event)" (sizeChange)="changePageSize($event)" />
+      </div>
+
       @if (showModal()) {
         <app-prospect-modal
           [prospect]="selectedProspect()"
@@ -277,6 +284,27 @@ export class ProspectsListComponent implements OnInit {
 
   prospects = signal<WorkshopProspect[]>([]);
   isLoading = signal<boolean>(false);
+  total = signal(0);
+  currentPage = signal(1);
+  pageSize = signal(10);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+
+  private syncUrl(): void {
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      replaceUrl: true,
+      queryParams: {
+        page: this.currentPage() > 1 ? this.currentPage() : null,
+        size: this.pageSize() !== 10 ? this.pageSize() : null,
+        q: this.searchQuery().trim() || null,
+      },
+    });
+  }
+
+  goToPage(p: number): void { this.currentPage.set(p); this.loadProspects(); }
+  changePageSize(n: number): void { this.pageSize.set(n); this.currentPage.set(1); this.loadProspects(); }
+
   isSaving = signal<boolean>(false);
   isConverting = signal<boolean>(false);
   searchQuery = signal<string>('');
@@ -298,16 +326,31 @@ export class ProspectsListComponent implements OnInit {
   private readonly search$ = new Subject<number>();
 
   constructor() {
+    const qp = this.route.snapshot.queryParamMap;
+    this.currentPage.set(Math.max(1, Number(qp.get('page')) || 1));
+    this.pageSize.set([10, 25, 50].includes(Number(qp.get('size'))) ? Number(qp.get('size')) : 10);
+    this.searchQuery.set(qp.get('q') ?? '');
     this.search$
       .pipe(
         debounce((delay) => timer(delay)),
-        switchMap(() =>
-          this.prospectsApi.getAll(this.searchQuery()).pipe(catchError(() => of(null))),
-        ),
+        switchMap(() => {
+          this.syncUrl();
+          return this.prospectsApi
+            .page({ page: this.currentPage(), pageSize: this.pageSize(), search: this.searchQuery() })
+            .pipe(catchError(() => of(null)));
+        }),
         takeUntilDestroyed(),
       )
       .subscribe((res) => {
-        if (res) this.prospects.set(res);
+        if (res) {
+          const last = Math.max(1, Math.ceil(res.total / this.pageSize()));
+          if (res.items.length === 0 && this.currentPage() > last) {
+            this.currentPage.set(last);
+            return this.loadProspects();
+          }
+          this.prospects.set(res.items);
+          this.total.set(res.total);
+        }
         this.isLoading.set(false);
       });
   }
@@ -319,6 +362,7 @@ export class ProspectsListComponent implements OnInit {
 
   onSearch(val: string): void {
     this.searchQuery.set(val);
+    this.currentPage.set(1);
     this.loadProspects(300);
   }
 

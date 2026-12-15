@@ -24,6 +24,7 @@ export interface ICustomerRepository {
   findById(id: string): Promise<CustomerEntity | null>;
   findByDocumentNumber(documentNumber: string): Promise<CustomerEntity | null>;
   search(query: string, limit?: number): Promise<CustomerEntity[]>;
+  findPage(q: { page: number; pageSize: number; search?: string }): Promise<{ items: CustomerEntity[]; total: number }>;
   create(data: CreateCustomerData): Promise<CustomerEntity>;
   update(id: string, data: UpdateCustomerData): Promise<CustomerEntity>;
   delete(id: string): Promise<void>;

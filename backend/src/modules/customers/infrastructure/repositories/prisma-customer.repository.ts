@@ -48,6 +48,29 @@ export class PrismaCustomerRepository implements ICustomerRepository {
     return records.map((record) => new CustomerEntity(record));
   }
 
+  async findPage(q: { page: number; pageSize: number; search?: string }): Promise<{ items: CustomerEntity[]; total: number }> {
+    const search = q.search?.trim();
+    const where: Prisma.CustomerWhereInput = search
+      ? {
+          OR: [
+            { documentNumber: { contains: search, mode: 'insensitive' } },
+            { name: { contains: search, mode: 'insensitive' } },
+            { email: { contains: search, mode: 'insensitive' } },
+          ],
+        }
+      : {};
+    const [records, total] = await this.prisma.$transaction([
+      this.prisma.customer.findMany({
+        where,
+        orderBy: search ? { name: 'asc' } : { createdAt: 'desc' },
+        skip: (q.page - 1) * q.pageSize,
+        take: q.pageSize,
+      }),
+      this.prisma.customer.count({ where }),
+    ]);
+    return { items: records.map((r) => new CustomerEntity(r)), total };
+  }
+
   async create(data: CreateCustomerData): Promise<CustomerEntity> {
     const created = await this.prisma.customer.create({
       data: {

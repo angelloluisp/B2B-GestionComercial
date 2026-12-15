@@ -1,6 +1,8 @@
 import { Subject, of, timer, catchError, debounce, switchMap } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Component, OnInit, inject, signal, computed } from '@angular/core';
+import { ActivatedRoute, Router } from '@angular/router';
+import { PagerComponent } from '../../shared/pager.component';
 import { CommonModule } from '@angular/common';
 import { CustomersApiService } from '../../core/api/customers-api.service';
 import { AuthService } from '../../core/services/auth.service';
@@ -17,6 +19,7 @@ import { SkeletonComponent } from '../../shared/skeleton.component';
   standalone: true,
   imports: [
     SkeletonComponent,
+    PagerComponent,
     CommonModule,
     CustomersFilterComponent,
     CustomersTableComponent,
@@ -57,7 +60,7 @@ import { SkeletonComponent } from '../../shared/skeleton.component';
       <app-customers-filter 
         [searchQuery]="searchQuery()" 
         [isLoading]="isLoading()" 
-        [totalCount]="customers().length" 
+        [totalCount]="total()" 
         (searchChange)="onSearchChange($event)" />
 
       <!-- Tabla / Cards Adaptables -->
@@ -71,6 +74,10 @@ import { SkeletonComponent } from '../../shared/skeleton.component';
         (edit)="openModal($event)" 
         (delete)="customerToDelete.set($event)" />
       }
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+        <app-pager [page]="currentPage()" [pageSize]="pageSize()" [total]="total()" label="clientes"
+          (pageChange)="goToPage($event)" (sizeChange)="changePageSize($event)" />
+      </div>
 
       <!-- Modal Crear / Editar -->
       @if (showModal()) {
@@ -101,6 +108,27 @@ export class CustomersListComponent implements OnInit {
   isLoading = signal(false);
   isSaving = signal(false);
   searchQuery = signal('');
+  total = signal(0);
+  currentPage = signal(1);
+  pageSize = signal(10);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+
+  private syncUrl(): void {
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      replaceUrl: true,
+      queryParams: {
+        page: this.currentPage() > 1 ? this.currentPage() : null,
+        size: this.pageSize() !== 10 ? this.pageSize() : null,
+        q: this.searchQuery().trim() || null,
+      },
+    });
+  }
+
+  goToPage(p: number): void { this.currentPage.set(p); this.loadCustomers(); }
+  changePageSize(n: number): void { this.pageSize.set(n); this.currentPage.set(1); this.loadCustomers(); }
+
 
   showModal = signal(false);
   selectedCustomer = signal<Customer | null>(null);
@@ -119,19 +147,32 @@ export class CustomersListComponent implements OnInit {
   private readonly search$ = new Subject<number>();
 
   constructor() {
+    const qp = this.route.snapshot.queryParamMap;
+    this.currentPage.set(Math.max(1, Number(qp.get('page')) || 1));
+    this.pageSize.set([10, 25, 50].includes(Number(qp.get('size'))) ? Number(qp.get('size')) : 10);
+    this.searchQuery.set(qp.get('q') ?? '');
     this.search$
       .pipe(
         debounce((delay) => timer(delay)),
         // Con query vacío el backend lista por defecto
-        switchMap(() =>
-          this.customersApi
-            .search(this.searchQuery().trim(), 50)
-            .pipe(catchError(() => of(null))),
-        ),
+        switchMap(() => {
+          this.syncUrl();
+          return this.customersApi
+            .page({ page: this.currentPage(), pageSize: this.pageSize(), search: this.searchQuery() })
+            .pipe(catchError(() => of(null)));
+        }),
         takeUntilDestroyed(),
       )
       .subscribe((res) => {
-        if (res) this.customers.set(res);
+        if (res) {
+          const last = Math.max(1, Math.ceil(res.total / this.pageSize()));
+          if (res.items.length === 0 && this.currentPage() > last) {
+            this.currentPage.set(last);
+            return this.loadCustomers();
+          }
+          this.customers.set(res.items);
+          this.total.set(res.total);
+        }
         this.isLoading.set(false);
       });
   }
@@ -143,6 +184,7 @@ export class CustomersListComponent implements OnInit {
 
   onSearchChange(val: string): void {
     this.searchQuery.set(val);
+    this.currentPage.set(1);
     this.loadCustomers(300);
   }
 

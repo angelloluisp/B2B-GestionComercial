@@ -2,6 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment.development';
+import type { Page } from '../models/page.model';
 import type {
   WorkshopProspect,
   CreateProspectPayload,
@@ -14,6 +15,12 @@ import type {
 export class ProspectsApiService {
   private readonly http = inject(HttpClient);
   private readonly baseUrl = `${environment.apiUrl}/prospects`;
+
+  page(q: { page: number; pageSize: number; search?: string }): Observable<Page<WorkshopProspect>> {
+    let params = new HttpParams().set('page', q.page).set('pageSize', q.pageSize);
+    if (q.search?.trim()) params = params.set('search', q.search.trim());
+    return this.http.get<Page<WorkshopProspect>>(`${this.baseUrl}/page`, { params });
+  }
 
   getAll(query?: string): Observable<WorkshopProspect[]> {
     let params = new HttpParams();

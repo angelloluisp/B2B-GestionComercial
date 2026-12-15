@@ -1,4 +1,5 @@
 // backend/src/modules/customers/application/services/customers.service.ts
+import { type PageParams, toPage } from '../../../../core/pagination/page.js';
 import { Injectable, Inject, NotFoundException, ConflictException } from '@nestjs/common';
 import {
   CUSTOMER_REPOSITORY_TOKEN,
@@ -34,6 +35,11 @@ export class CustomerService {
   async search(query: string, limit = 20): Promise<CustomerEntity[]> {
     const cleanedQuery = (query || '').trim();
     return this.customerRepository.search(cleanedQuery, limit);
+  }
+
+  async findPage(q: PageParams) {
+    const { items, total } = await this.customerRepository.findPage(q);
+    return toPage(items, total, q);
   }
 
   async create(dto: CreateCustomerDto): Promise<CustomerEntity> {

@@ -17,6 +17,7 @@ import { JwtAuthGuard } from '../../../auth/infrastructure/guards/jwt-auth.guard
 import { RolesGuard } from '../../../auth/infrastructure/guards/roles.guard.js';
 import { Roles } from '../../../auth/infrastructure/decorators/roles.decorator.js';
 import { Role } from '@prisma/client';
+import { PageQueryDto } from '../../../../core/pagination/page-query.dto.js';
 import { ProspectsService } from '../../application/services/prospects.service.js';
 import {
   CreateProspectDto,
@@ -52,6 +53,12 @@ export class ProspectsController {
   @Roles(Role.ADMIN, Role.MANAGER, Role.SELLER)
   findAll(@Query('query') query?: string) {
     return this.prospectsService.findAll(query);
+  }
+
+  @Get('page')
+  @Roles(Role.ADMIN, Role.MANAGER, Role.SELLER)
+  findPage(@Query() query: PageQueryDto) {
+    return this.prospectsService.findPage(query);
   }
 
   @Post()
